@@ -249,6 +249,7 @@ app
 
 process.on("SIGINT", () => forceExit(0));
 process.on("SIGTERM", () => forceExit(0));
+process.on("SIGHUP", () => forceExit(0));
 process.on("exit", restoreTerminal);
 
 process.on("uncaughtException", (err) => {

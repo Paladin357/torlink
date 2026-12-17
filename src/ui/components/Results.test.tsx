@@ -65,6 +65,7 @@ async function mount(
     <StoreContext.Provider value={makeTestStore({ query: "linux iso", ...store })}>
       <Results />
     </StoreContext.Provider>,
+    store.cols ? { cols: store.cols } : undefined,
   );
   const u = ui;
   await vi.waitFor(() => expect(u.frame()).toContain(`Results (${results.length})`));
@@ -558,5 +559,34 @@ describe("Results multi-select all & VOSTFR/VF toggle", () => {
     await vi.waitFor(() => expect(u.frame()).toContain("lang: FR"));
     u.press("v");
     await vi.waitFor(() => expect(u.frame()).not.toContain("lang:"));
+  });
+});
+
+describe("Results Added date column", () => {
+  it("shows Added column alongside Size and Seed:Lch on wide terminals", async () => {
+    const recent = {
+      ...t("a1", "ubuntu 24.04 desktop amd64 iso"),
+      added: Math.floor(Date.now() / 1000) - 7200,
+    };
+    const u = await mount([recent], { contentWidth: 102, cols: 120 });
+    expect(u.frame()).toContain("Size");
+    expect(u.frame()).toContain("Seed:Lch");
+    expect(u.frame()).toContain("Added");
+    expect(u.frame()).toContain("2hr ago");
+  });
+
+  it("shows Added column with sort arrow when sorting by added even at 80 cols", async () => {
+    const recent = {
+      ...t("a1", "ubuntu 24.04 desktop"),
+      added: Math.floor(Date.now() / 1000) - 3600,
+    };
+    const u = await mount([recent]);
+    // Cycle s through: size asc, size desc, seeders asc, seeders desc, source asc, source desc, added asc
+    for (let i = 0; i < 7; i++) {
+      u.press("s");
+      await new Promise((r) => setTimeout(r, 25));
+    }
+    await vi.waitFor(() => expect(u.frame()).toContain("▴Added"));
+    expect(u.frame()).toContain("1hr ago");
   });
 });

@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import createTorrent from "create-torrent";
 import WebTorrent, { type Torrent } from "webtorrent";
-import { fileTimes } from "./engine";
+import { TorrentEngine, fileTimes } from "./engine";
 
 // The check a seed is spared rests on what webtorrent does with the times it is
 // handed (its fileModtimes option), so it runs here against the real library:
@@ -76,6 +76,64 @@ describe("what webtorrent checks when a seed starts", () => {
       // A file that is gone has no time, and the list is not kept without it.
       await fs.rm(payload);
       expect(await start(times)).toEqual({ progress: 0, times: null });
+    },
+  );
+
+  it(
+    "never recreates or downloads a deleted seed file when TorrentEngine checks it",
+    { timeout: 60_000, retry: 1 },
+    async () => {
+      const root = await fs.mkdtemp(path.join(os.tmpdir(), "torlink-missing-seed-"));
+      cleanups.push(() => fs.rm(root, { recursive: true, force: true }));
+      const sourceDir = path.join(root, "source");
+      const emptySeedDir = path.join(root, "deleted");
+      await fs.mkdir(sourceDir);
+      await fs.mkdir(emptySeedDir);
+      const payload = path.join(sourceDir, "episode.mkv");
+      await fs.writeFile(payload, crypto.randomBytes(SIZE));
+      const torrentFile = path.join(root, "episode.torrent");
+      await fs.writeFile(
+        torrentFile,
+        await new Promise<Uint8Array>((resolve, reject) =>
+          createTorrent(
+            payload,
+            { announce: [], private: true },
+            (err, torrent) => (err ? reject(err) : resolve(torrent)),
+          ),
+        ),
+      );
+
+      // Live seeder serving the payload locally so any unguarded piece selection
+      // would download and recreate episode.mkv in emptySeedDir.
+      const seeder = new WebTorrent({ ...QUIET, torrentPort: 0 });
+      cleanups.push(() => new Promise<void>((resolve) => seeder.destroy(() => resolve())));
+      const seederTorrent = seeder.add(torrentFile, { path: sourceDir });
+      await new Promise<void>((resolve) => seederTorrent.once("ready", () => resolve()));
+
+      const engine = new TorrentEngine();
+      cleanups.push(async () => engine.destroy());
+      const outcome = await new Promise<{ ready: boolean; error: string | null }>((resolve) => {
+        let ready = false;
+        engine.add(
+          "missing-seed",
+          torrentFile,
+          emptySeedDir,
+          {
+            onReady: () => {
+              ready = true;
+              resolve({ ready, error: null });
+            },
+            onError: (msg) => resolve({ ready, error: msg }),
+          },
+          [],
+          true,
+          [THEN.getTime()],
+        );
+      });
+
+      expect(outcome).toEqual({ ready: false, error: "missing files" });
+      await expect(fs.stat(path.join(emptySeedDir, "episode.mkv"))).rejects.toThrow();
+      expect(await fs.readdir(emptySeedDir)).toEqual([]);
     },
   );
 });

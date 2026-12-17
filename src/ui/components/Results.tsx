@@ -360,6 +360,7 @@ export function Results() {
     () => results.some((r) => r.sizeBytes > 0 || r.seeders > 0),
     [results],
   );
+  const showAdded = !showStats || contentWidth >= 70 || (sort !== "none" && sort.field === "added");
   const numW = Math.max(2, String(results.length).length);
 
   const outageCodes = (sources: readonly Source[]): string => {
@@ -531,11 +532,12 @@ export function Results() {
                           <Text bold dimColor>{sortMark("seeders", "Seed:Lch")}</Text>
                         </Box>
                       </>
-                    ) : (
+                    ) : null}
+                    {showAdded ? (
                       <Box width={12} flexShrink={0} marginLeft={1} justifyContent="flex-end">
-                        <Text bold dimColor>Added</Text>
+                        <Text bold dimColor>{sortMark("added", "Added")}</Text>
                       </Box>
-                    )}
+                    ) : null}
                     <Box width={4} flexShrink={0} marginLeft={1} justifyContent="flex-end">
                       <Text bold dimColor>{sortMark("source", "Src")}</Text>
                     </Box>
@@ -586,7 +588,8 @@ export function Results() {
                             </Text>
                           </Box>
                         </>
-                      ) : (
+                      ) : null}
+                      {showAdded ? (
                         <Box width={12} flexShrink={0} marginLeft={1} justifyContent="flex-end">
                           <Text
                             dimColor={!here}
@@ -594,7 +597,7 @@ export function Results() {
                           >{formatRelative(r.added) || "-"}
                           </Text>
                         </Box>
-                      )}
+                      ) : null}
                       <Box width={4} flexShrink={0} marginLeft={1} justifyContent="flex-end">
                         <Text
                           color={ss.color}

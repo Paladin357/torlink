@@ -549,13 +549,13 @@ export class TorrentEngine {
       source = typeof reg.source === "function" ? reg.source() : reg.source;
       const opts = {
         path: reg.dir,
-        ...(!reg.whole
-          ? {
+        ...(reg.whole
+          ? { deselect: true }
+          : {
               strategy: this.strategy,
               storeCacheSlots: DEFAULT_STORE_CACHE_SLOTS,
               maxWebConns: DEFAULT_MAX_WEB_CONNS,
-            }
-          : {}),
+            }),
         ...(reg.announce ? { announce: reg.announce } : {}),
         ...(reg.private ? { private: true } : {}),
         ...(reg.whole?.length ? { fileModtimes: reg.whole } : {}),
@@ -585,6 +585,31 @@ export class TorrentEngine {
       });
     });
     torrent.on("ready", () => {
+      // A seed must already be whole on disk. If its files (or even part of a
+      // multi-file torrent) were deleted, webtorrent sees progress < 1 after its
+      // check. With deselect: true nothing was queued for download, and tearing
+      // down right here prevents any peer from writing chunks or recreating
+      // deleted files on disk.
+      const incompleteSeed =
+        reg.whole !== undefined &&
+        typeof torrent.length === "number" &&
+        torrent.length > 0 &&
+        typeof torrent.progress === "number" &&
+        torrent.progress < 1;
+      if (incompleteSeed) {
+        try {
+          torrent.pause?.();
+        } catch {}
+        const active = this.torrents.get(id) === torrent;
+        if (this.registry.get(id) === reg) this.registry.delete(id);
+        if (active) {
+          this.torrents.delete(id);
+          this.checked(id);
+        }
+        this.drop(torrent);
+        if (active) handlers.onError?.("missing files");
+        return;
+      }
       handlers.onReady?.();
       if (this.torrents.get(id) === torrent) this.checked(id);
     });

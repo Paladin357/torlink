@@ -64,6 +64,10 @@ declare module "webtorrent" {
     // What getFileModtimes gave when the torrent was last whole. While every
     // file still matches, the data on disk is taken as it is, not hashed.
     fileModtimes?: number[];
+    // Do not select pieces automatically (used for seeds so missing/deleted
+    // files are never re-downloaded).
+    deselect?: boolean;
+    paused?: boolean;
   }
 
   interface WebTorrentOptions {

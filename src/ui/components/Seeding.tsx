@@ -4,12 +4,13 @@ import { useStore, useQueueHistory, useSeeds, type SeedFocus } from "../store";
 import { Panel } from "./Panel";
 import { pageStep, wrapStep, windowStart, wrappedLines } from "../move";
 import { COLOR, GUTTER, ICON, sourceStyle } from "../theme";
-import { cleanText, formatBytes, formatBytesPerSec, truncate } from "../../util/format";
+import { cleanText, formatBytes, formatBytesPerSec, formatRelative, truncate } from "../../util/format";
 import type { SeedItem } from "../../download/types";
 
 const MARK = 2;
 const SIZE_W = 10;
 const STATUS_W = 14;
+const ADDED_W = 12;
 const SRC_W = 4;
 const PAUSED = "#7c7785";
 const IDLE_HINT =
@@ -112,6 +113,7 @@ export function Seeding() {
 
   const start = windowStart(clamped, total, rows);
   const visible = history.slice(start, start + rows);
+  const showAdded = contentWidth >= 68;
 
   return (
     <Panel
@@ -145,6 +147,11 @@ export function Seeding() {
           <Box width={STATUS_W} flexShrink={0} marginLeft={1} justifyContent="flex-end">
             <Text bold dimColor>Status</Text>
           </Box>
+          {showAdded ? (
+            <Box width={ADDED_W} flexShrink={0} marginLeft={1} justifyContent="flex-end">
+              <Text bold dimColor>Added</Text>
+            </Box>
+          ) : null}
           <Box width={SRC_W} flexShrink={0} marginLeft={1} justifyContent="flex-end">
             <Text bold dimColor>Src</Text>
           </Box>
@@ -184,6 +191,13 @@ export function Seeding() {
                 >{truncate(st.text, STATUS_W)}
                 </Text>
               </Box>
+              {showAdded ? (
+                <Box width={ADDED_W} flexShrink={0} marginLeft={1} justifyContent="flex-end">
+                  <Text dimColor={!here} bold={here}>
+                    {formatRelative(h.completedAt / 1000) || "-"}
+                  </Text>
+                </Box>
+              ) : null}
               <Box width={SRC_W} flexShrink={0} marginLeft={1} justifyContent="flex-end">
                 <Text
                   color={h.source ? ss.color : undefined} 

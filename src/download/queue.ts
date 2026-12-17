@@ -398,6 +398,7 @@ export class DownloadQueue extends EventEmitter {
           sd.status = "missing";
           sd.uploadSpeed = 0;
           sd.peers = 0;
+          this.strayHits.delete(id);
           this.seedStartedAt.delete(id);
           this.changed();
           void this.persistSeeds();
@@ -410,6 +411,7 @@ export class DownloadQueue extends EventEmitter {
   private complete(it: QueueItem): void {
     this.recordHistory(it);
     this.items.delete(it.id);
+    void this.persist();
     // Opt-out seeding: a finished download is already a complete, verified
     // torrent, so keep it alive and seeding instead of tearing it down.
     this.beginSeed(it);
@@ -418,7 +420,6 @@ export class DownloadQueue extends EventEmitter {
     if (this.playlist) void writePlaylists(it.dir, this.engine.filePaths(it.id));
     this.emit("completed", it.name);
     this.changed();
-    void this.persist();
     this.promote(); // a slot just freed
     this.maybeStopPoll();
   }

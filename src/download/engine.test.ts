@@ -707,9 +707,9 @@ describe("TorrentEngine seed checks", () => {
     engine.remove("unknown");
     seed(engine, "gap", [100, Number.NaN]);
     expect(clients[0]!.addedOpts).toEqual([
-      { path: "/downloads", fileModtimes: [100, 200] },
-      { path: "/downloads" },
-      { path: "/downloads" },
+      { path: "/downloads", deselect: true, fileModtimes: [100, 200] },
+      { path: "/downloads", deselect: true },
+      { path: "/downloads", deselect: true },
     ]);
     engine.destroy();
   });
@@ -740,7 +740,42 @@ describe("TorrentEngine seed checks", () => {
     expect(engine.reconfigure({ peerPort: 51414 }).ok).toBe(true);
     await flush();
     expect(clients[1]!.added).toEqual([file("whole")]);
-    expect(clients[1]!.addedOpts[0]).toEqual({ path: "/downloads", fileModtimes: [100, 200] });
+    expect(clients[1]!.addedOpts[0]).toEqual({ path: "/downloads", deselect: true, fileModtimes: [100, 200] });
+    engine.destroy();
+  });
+
+  it("stops and flags missing immediately when a seed is incomplete on ready, without re-attaching on rebuild", async () => {
+    vi.useFakeTimers();
+    const { TorrentEngine } = await import("./engine");
+    const engine = new TorrentEngine();
+    const onReadyA = vi.fn();
+    const onErrorA = vi.fn();
+    const onReadyB = vi.fn();
+    seed(engine, "a", [100], { onReady: onReadyA, onError: onErrorA });
+    seed(engine, "b", [200], { onReady: onReadyB });
+
+    const first = clients[0]!.torrents[0]!;
+    const pause = vi.fn();
+    const destroy = vi.fn();
+    Object.assign(first, { length: 1024, progress: 0, pause, destroy });
+    first.emit("ready");
+
+    expect(pause).toHaveBeenCalledTimes(1);
+    expect(destroy).toHaveBeenCalledTimes(1);
+    expect(onErrorA).toHaveBeenCalledWith("missing files");
+    expect(onReadyA).not.toHaveBeenCalled();
+    // Advancing past "a" started the next seed "b" in the queue.
+    expect(clients[0]!.added).toEqual([file("a"), file("b")]);
+
+    const second = clients[0]!.torrents[1]!;
+    Object.assign(second, { length: 1024, progress: 1 });
+    second.emit("ready");
+    expect(onReadyB).toHaveBeenCalledTimes(1);
+
+    // On a client rebuild, missing seed "a" must stay dropped while "b" returns.
+    expect(engine.reconfigure({ peerPort: 51414 }).ok).toBe(true);
+    await flush();
+    expect(clients[1]!.added).toEqual([file("b")]);
     engine.destroy();
   });
 });

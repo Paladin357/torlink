@@ -42,4 +42,31 @@ describe("Seeding rows", () => {
         u.unmount();
       }
   }, 30_000);
+
+  it("shows the Added date column with relative completion time when wide enough", async () => {
+    const recentHistory: HistoryItem[] = [
+      {
+        id: "h-recent",
+        name: "Episode.01.mkv",
+        source: "nyaa",
+        sizeBytes: 1e9,
+        magnet: "magnet:?xt=urn:btih:hrecent",
+        dir: "C:/dl",
+        completedAt: Date.now() - 2 * 3_600_000,
+      },
+    ];
+    const queue = fakeQueue([], recentHistory, []);
+    const u = renderUI(
+      <StoreContext.Provider
+        value={makeTestStore({ queue, section: "seeding", contentWidth: 102, cols: 120, listRows: 14 })}
+      >
+        <Seeding />
+      </StoreContext.Provider>,
+      { cols: 120, rows: 40 },
+    );
+    await vi.waitFor(() => expect(u.frame()).toContain("Episode.01.mkv"));
+    expect(u.frame()).toContain("Added");
+    expect(u.frame()).toContain("2hr ago");
+    u.unmount();
+  });
 });
