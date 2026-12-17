@@ -80,6 +80,8 @@ export function Downloads() {
       else if (key.upArrow || input === "k") setCursor(wrapStep(clamped, -1, total));
       else if (key.downArrow || input === "j") setCursor(wrapStep(clamped, 1, total));
       else if (input === "f") queue.retryFailed();
+      else if (input === "a") queue.startAll();
+      else if (input === "A") queue.pauseAll();
       else if (input === "e") {
         const dir = inActive ? active[clamped]?.dir : recent[recentCursor]?.dir;
         if (dir) openDownloadFolder(dir);
@@ -91,6 +93,9 @@ export function Downloads() {
         if (!it) return;
         if (input === "c") queue.cancel(it.id);
         else if (input === "p") queue.togglePause(it.id);
+        else if ((input === "r" || key.return) && (it.status === "queued" || it.status === "paused")) {
+          queue.startNow(it.id);
+        }
       } else {
         const h = recent[recentCursor];
         if (!h) return;
@@ -116,7 +121,9 @@ export function Downloads() {
     if (!inActive) focusKind = "recent";
     else {
       const st = active[clamped]?.status;
-      if (st === "downloading" || st === "paused" || st === "failed") focusKind = st;
+      if (st === "downloading" || st === "queued" || st === "paused" || st === "failed") {
+        focusKind = st;
+      }
     }
   }
   useEffect(() => {
@@ -168,7 +175,9 @@ export function Downloads() {
   const barW = Math.max(8, Math.min(28, Math.floor(inner * 0.4)));
   const statsW = Math.max(6, inner - MARK - GUTTER - barW - gap);
 
-  const count = hasActive ? `(${active.length})` : undefined;
+  const totalSpeed = active.reduce((sum, it) => sum + (it.status === "downloading" ? it.speed : 0), 0);
+  const speedText = totalSpeed > 0 ? ` · ${formatBytesPerSec(totalSpeed)}` : "";
+  const count = hasActive ? `(${active.length}${speedText})` : undefined;
 
   return (
     <Panel title="downloads" width={contentWidth} focused={focused} count={count} height={panelH}>

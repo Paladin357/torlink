@@ -21,13 +21,14 @@ usage
   torlnk --version         print the version
 
 in the TUI
-  keys                     type to search every source at once, enter to run,
-                           arrows to move, d to download, ? for the rest
+  keys                     type to search, enter to run, v for VOSTFR/VF/FR,
+                           a to select/start all, d to download, ? for the rest
   already open             a magnet or .torrent passed to torlnk is added to
                            that window
 
 flags
   --category <name>        search: games, movies, tv or anime
+  --lang <mode>            search: vostfr, vf, fr; also --vostfr or --vf
   --timeout <dur>          search: cap the whole search (default 45s)
   --to <dir>               watch, serve: where files land
   --seed-time <dur>        seed, watch, serve: stop seeding a torrent that long
@@ -40,6 +41,8 @@ flags
   --dir <dir>              files: folder to serve
   --no-playlist            TUI, watch, serve: no playlist.m3u for finished
                            downloads (or TORLINK_NO_PLAYLIST=1)
+  --max-downloads <n>      TUI, watch, serve: simultaneous downloads (0 = all)
+  --max-conns <n>          TUI, seed, watch, serve: peers per torrent (150)
   --interface <name|ip>    bind every connection to one interface (a VPN)
   --peer-port <n>          fixed listen port, the one to forward
   --dht-port <n>           fixed DHT port
@@ -75,6 +78,7 @@ export const HELP_TOPICS = {
 
 flags
   --category <name>        games, movies, tv or anime
+  --lang <mode>            all, vostfr, vf or fr (--vostfr, --vf)
   --timeout <dur>          cap the whole search (default 45s; 20s, 2m)
   --interface <name|ip>    bind the search to one interface: torlnk help
                            network
@@ -209,6 +213,9 @@ indexers
                            written
   categories               the tabs it feeds (games, movies, tv, anime); with
                            none it shows under All only
+  lang                     vostfr, vf or fr: dedicate the feed to one language
+                           so its query stays raw and matching titles are kept
+  rawQuery                 true: send {query} as typed without language tags
   a row needs              a magnet link, its .torrent file (an enclosure, or a
                            link ending in .torrent) or an info hash
   also read                seeders, leechers and size, when the feed carries

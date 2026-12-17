@@ -21,7 +21,9 @@ export function filterResults(
   if (text) {
     const tokens = text.split(/\s+/);
     const scored = filtered.map((r) => {
-      const name = r.name.toLowerCase();
+      // Treat scene delimiters like '_' as spaces so filter tokens such as
+      // "vostfr" or "french" still match underscored filenames cleanly.
+      const name = r.name.toLowerCase().replace(/_/g, " ");
       let score = 0;
 
       // Every token must be present

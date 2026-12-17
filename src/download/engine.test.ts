@@ -246,8 +246,22 @@ describe("TorrentEngine fixed ports (#164)", () => {
     engine.destroy();
     expect(constructorCalls[0]).not.toHaveProperty("torrentPort");
     expect(constructorCalls[0]).not.toHaveProperty("dhtPort");
-    expect(constructorCalls[0]).toMatchObject({ secure: 0 });
+    expect(constructorCalls[0]).toMatchObject({ secure: 0, maxConns: 150 });
     expect(engine.networkStatus()).toMatchObject({ interface: null, address: null, online: true });
+  });
+
+  it("respects custom maxConns and rarest strategy defaults for fast downloading", async () => {
+    const { TorrentEngine } = await import("./engine");
+    const addSpy = vi.spyOn(FakeClient.prototype, "add");
+    const engine = new TorrentEngine({ maxConns: 240, strategy: "rarest" });
+    engine.add("test-id", MAGNET, "/downloads", {});
+    expect(constructorCalls[0]).toMatchObject({ maxConns: 240 });
+    expect(addSpy).toHaveBeenCalledWith(
+      MAGNET,
+      expect.objectContaining({ strategy: "rarest", storeCacheSlots: 64, maxWebConns: 8 }),
+    );
+    addSpy.mockRestore();
+    engine.destroy();
   });
 });
 
@@ -453,8 +467,20 @@ describe("TorrentEngine private torrents", () => {
     engine.add("closed", MAGNET, "/downloads", { onMetadata }, [], true);
     const client = clients[0]!;
     expect(client.addedOpts).toStrictEqual([
-      { path: "/downloads", announce: ["udp://t.example:1/announce"] },
-      { path: "/downloads", private: true },
+      {
+        path: "/downloads",
+        strategy: "rarest",
+        storeCacheSlots: 64,
+        maxWebConns: 8,
+        announce: ["udp://t.example:1/announce"],
+      },
+      {
+        path: "/downloads",
+        strategy: "rarest",
+        storeCacheSlots: 64,
+        maxWebConns: 8,
+        private: true,
+      },
     ]);
 
     Object.assign(client.torrents[1]!, { name: "Closed", length: 10, files: [{}], private: true });
@@ -478,7 +504,15 @@ describe("TorrentEngine private torrents", () => {
     expect(clients).toHaveLength(0);
     current = table({ wg0: "10.2.0.2" });
     await vi.advanceTimersByTimeAsync(100 + RESUME_SETTLE_MS);
-    expect(clients.at(-1)!.addedOpts).toStrictEqual([{ path: "/downloads", private: true }]);
+    expect(clients.at(-1)!.addedOpts).toStrictEqual([
+      {
+        path: "/downloads",
+        strategy: "rarest",
+        storeCacheSlots: 64,
+        maxWebConns: 8,
+        private: true,
+      },
+    ]);
     engine.destroy();
   });
 });

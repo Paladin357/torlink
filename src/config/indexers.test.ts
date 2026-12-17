@@ -97,6 +97,24 @@ describe("parseIndexers", () => {
   it("refuses an indexers value that is not a list", () => {
     expect(parseIndexers({ name: "mine" }).problems).toEqual(['"indexers" must be a list']);
   });
+
+  it("reads optional lang and rawQuery settings and validates bad values", () => {
+    const { sources, problems } = parseIndexers([
+      { name: "fansub", url: URL_OK, categories: ["anime"], lang: "VOSTFR" },
+      { name: "raw", url: URL_OK, lang: "all", rawQuery: true },
+      { name: "bad-lang", url: URL_OK, lang: "jp" },
+      { name: "bad-raw", url: URL_OK, rawQuery: "yes" },
+    ]);
+    expect(sources).toHaveLength(2);
+    expect(sources[0]).toMatchObject({ id: "custom:fansub", language: "vostfr" });
+    expect(sources[0]!.rawQuery).toBeUndefined();
+    expect(sources[1]).toMatchObject({ id: "custom:raw", rawQuery: true });
+    expect(sources[1]!.language).toBeUndefined();
+    expect(problems).toEqual([
+      'indexer "bad-lang" skipped: unknown lang "jp" (vostfr, vf, fr)',
+      'indexer "bad-raw" skipped: "rawQuery" must be true or false',
+    ]);
+  });
 });
 
 describe("applyIndexers", () => {

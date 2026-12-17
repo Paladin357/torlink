@@ -1,6 +1,7 @@
 import type { SearchCategory } from "./args";
 import { cachedSearch } from "../sources/cache";
 import { feedReportOf } from "../sources/feed";
+import { searchSourceWithLanguage, type SearchLanguage } from "../sources/language";
 import { SOURCES, sourcesByGroup } from "../sources/registry";
 import { dedupeResults } from "../ui/dedupe";
 import { defaultOrder } from "../ui/sort";
@@ -29,6 +30,7 @@ interface SourceOutcome {
 export interface SearchDocument {
   query: string;
   category: OutputCategory;
+  lang?: SearchLanguage;
   count: number;
   sources: Partial<Record<SourceId, SourceOutcome>>;
   results: TorrentResult[];
@@ -76,10 +78,12 @@ const CUT_OFF = Symbol("cut off");
 export async function runSearch(options: {
   query: string;
   category?: SearchCategory;
+  lang?: SearchLanguage;
   timeoutMs?: number;
   signal?: AbortSignal;
 }): Promise<SearchExecution> {
   const category = options.category ?? "all";
+  const lang: SearchLanguage = options.lang ?? "all";
   const timeoutMs = Math.min(options.timeoutMs ?? DEFAULT_SEARCH_TIMEOUT_MS, MAX_TIMER_MS);
 
   // Only the deadline aborts this controller, so its state tells a timeout
@@ -114,7 +118,13 @@ export async function runSearch(options: {
     selectSources(category).map(async (source) => {
       try {
         const results = await Promise.race([
-          cachedSearch(source, options.query, { signal }),
+          searchSourceWithLanguage(
+            source,
+            options.query,
+            lang,
+            (src, q, opts) => cachedSearch(src, q, opts),
+            { signal },
+          ),
           cutOff,
         ]);
         // A source cut short may still hand back what it already had (its
@@ -173,6 +183,7 @@ export async function runSearch(options: {
     document: {
       query: options.query,
       category,
+      ...(lang !== "all" ? { lang } : {}),
       count: results.length,
       sources,
       results,

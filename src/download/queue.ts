@@ -1,5 +1,12 @@
 import { EventEmitter } from "node:events";
-import { TorrentEngine, message, type AddHandlers, type NetworkPatch, type ReconfigureResult } from "./engine";
+import {
+  TorrentEngine,
+  message,
+  type AddHandlers,
+  type NetworkPatch,
+  type PieceStrategy,
+  type ReconfigureResult,
+} from "./engine";
 import type { NetworkStatus } from "./network";
 import {
   saveQueue,
@@ -54,9 +61,13 @@ const HISTORY_MAX = 500;
 
 // Max torrents allowed to actively download at once. Overflow waits as "queued"
 // and starts automatically when a slot frees. 0 / unset = unlimited (default).
-function readMaxDownloads(): number {
-  const v = Number(process.env.TORLINK_MAX_DOWNLOADS);
-  return Number.isFinite(v) && v > 0 ? Math.floor(v) : 0;
+function readMaxDownloads(fallback = 0): number {
+  const raw = process.env.TORLINK_MAX_DOWNLOADS;
+  if (raw === undefined || raw.trim() === "") {
+    return Number.isFinite(fallback) && fallback >= 0 ? Math.floor(fallback) : 0;
+  }
+  const v = Number(raw);
+  return Number.isFinite(v) && v >= 0 ? Math.floor(v) : 0;
 }
 
 export interface AddInput {
@@ -92,17 +103,41 @@ export class DownloadQueue extends EventEmitter {
   private trackers: string[] = [];
 
   // Max torrents allowed to download at once; overflow waits as "queued".
-  private readonly maxDownloads: number;
+  private maxDownloads: number;
   // Write playlist.m3u into a finished download's media folders.
   private readonly playlist: boolean;
 
-  constructor(opts?: { maxDownloads?: number; playlist?: boolean }) {
+  constructor(opts?: {
+    maxDownloads?: number;
+    maxConns?: number;
+    strategy?: PieceStrategy;
+    playlist?: boolean;
+  }) {
     super();
-    this.maxDownloads = opts?.maxDownloads ?? readMaxDownloads();
+    this.maxDownloads =
+      opts?.maxDownloads !== undefined
+        ? Math.max(0, Math.floor(opts.maxDownloads))
+        : readMaxDownloads();
     this.playlist = opts?.playlist ?? !process.env.TORLINK_NO_PLAYLIST;
     // Last, after every field above: a bound interface that is down at boot
     // reports so from inside this call, and that report touches the maps.
-    this.engine = new TorrentEngine({ onNetwork: (status) => this.networkChanged(status) });
+    this.engine = new TorrentEngine({
+      maxConns: opts?.maxConns,
+      strategy: opts?.strategy,
+      onNetwork: (status) => this.networkChanged(status),
+    });
+  }
+
+  getMaxDownloads(): number {
+    return this.maxDownloads;
+  }
+
+  setMaxDownloads(limit: number): void {
+    const next = Number.isFinite(limit) && limit >= 0 ? Math.floor(limit) : 0;
+    if (next === this.maxDownloads) return;
+    this.maxDownloads = next;
+    this.promote();
+    this.changed();
   }
 
   // The bound interface (see download/network.ts) came or went. Nothing about
@@ -519,6 +554,60 @@ export class DownloadQueue extends EventEmitter {
     if (!it) return;
     if (it.status === "downloading" || it.status === "queued") this.pause(id);
     else if (it.status === "paused") this.resume(id);
+  }
+
+  /** Force-start a queued, paused, or failed item right now regardless of slot cap. */
+  startNow(id: string): boolean {
+    const it = this.items.get(id);
+    if (!it || it.status === "downloading") return false;
+    it.error = undefined;
+    it.status = "downloading";
+    it.speed = 0;
+    this.startEngine(it);
+    this.ensurePoll();
+    this.changed();
+    void this.persist();
+    return true;
+  }
+
+  /** Start all queued and paused downloads simultaneously. */
+  startAll(): number {
+    let started = 0;
+    for (const it of [...this.items.values()].sort((a, b) => a.addedAt - b.addedAt)) {
+      if (it.status !== "queued" && it.status !== "paused") continue;
+      it.status = "downloading";
+      it.speed = 0;
+      this.startEngine(it);
+      started++;
+    }
+    if (started > 0) {
+      this.ensurePoll();
+      this.changed();
+      void this.persist();
+    }
+    return started;
+  }
+
+  /** Pause all downloading and queued items. */
+  pauseAll(): number {
+    let paused = 0;
+    for (const it of this.items.values()) {
+      if (it.status !== "downloading" && it.status !== "queued") continue;
+      const wasDownloading = it.status === "downloading";
+      it.status = "paused";
+      it.speed = 0;
+      it.peers = 0;
+      it.eta = undefined;
+      it.trackerError = undefined;
+      if (wasDownloading) this.engine.remove(it.id);
+      paused++;
+    }
+    if (paused > 0) {
+      this.changed();
+      void this.persist();
+      this.maybeStopPoll();
+    }
+    return paused;
   }
 
   exportTorrentFile(id: string): Promise<string | null> {

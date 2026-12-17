@@ -41,7 +41,13 @@ export async function startRuntime(overrideDir?: string, options: { playlist?: b
   // A link added here can lead to an indexer on this machine. Reading the list
   // is what keeps one reachable under a bound interface (allowLocal in bind.ts).
   await applyIndexers();
-  const queue = new DownloadQueue({ playlist: options.playlist });
+  const queue = new DownloadQueue({
+    playlist: options.playlist,
+    maxDownloads:
+      process.env.TORLINK_MAX_DOWNLOADS !== undefined ? undefined : cfg.maxDownloads,
+    maxConns: process.env.TORLINK_MAX_CONNS !== undefined ? undefined : cfg.maxConns,
+    strategy: process.env.TORLINK_STRATEGY !== undefined ? undefined : cfg.strategy,
+  });
   queue.setTrackers(cfg.trackers);
   // Crash-boot breaker, mirroring the TUI: a marker left by the previous run
   // means it died mid-restore, so restore paused with the engine cold.

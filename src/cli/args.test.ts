@@ -330,3 +330,44 @@ describe("network flags (#164)", () => {
     expect(parseCliArgs(["search", "ubuntu"])).not.toHaveProperty("network");
   });
 });
+
+describe("language & performance flags", () => {
+  it("parses --lang, --vostfr, and --vf in headless search", () => {
+    expect(parseCliArgs(["search", "naruto", "--vostfr"])).toEqual({
+      kind: "search",
+      query: "naruto",
+      lang: "vostfr",
+    });
+    expect(parseCliArgs(["search", "inception", "--vf"])).toEqual({
+      kind: "search",
+      query: "inception",
+      lang: "vf",
+    });
+    expect(parseCliArgs(["search", "--lang", "fr", "anime"])).toEqual({
+      kind: "search",
+      query: "anime",
+      lang: "fr",
+    });
+    expect(parseCliArgs(["search", "--vostfr"])).toEqual({
+      kind: "search",
+      query: "",
+      lang: "vostfr",
+    });
+    expect(parseCliArgs(["search", "naruto", "--lang", "klingon"]).kind).toBe("invalid");
+  });
+
+  it("parses --max-downloads and --max-conns across TUI and daemons", () => {
+    expect(parseCliArgs(["--max-downloads", "0", "--max-conns", "200"])).toEqual({
+      kind: "run",
+      maxDownloads: 0,
+      maxConns: 200,
+    });
+    expect(parseCliArgs(["serve", "--max-downloads", "5", "--max-conns", "180"])).toMatchObject({
+      kind: "serve",
+      maxDownloads: 5,
+      maxConns: 180,
+    });
+    expect(parseCliArgs(["--max-downloads", "-1"]).kind).toBe("invalid");
+    expect(parseCliArgs(["--max-conns", "0"]).kind).toBe("invalid");
+  });
+});

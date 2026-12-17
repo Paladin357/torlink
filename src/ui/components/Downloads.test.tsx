@@ -152,6 +152,35 @@ describe("Downloads and a private torrent its tracker turned down", () => {
     await vi.waitFor(() => expect(lineWith(u, "tracker returned 403")).toContain("40%"));
     expect(u.frame().split("tracker returned").length).toBe(2);
   });
+
+  it("r starts a queued item, a starts all, and A pauses all", async () => {
+    const queued: QueueItem = {
+      ...activeItem("q2", "kubuntu 25.10 iso"),
+      status: "queued",
+      progress: 0,
+      downloadedBytes: 0,
+      speed: 0,
+      peers: 0,
+      eta: undefined,
+    };
+    const q = fakeQueue([queued], []);
+    const startNow = vi.spyOn(q, "startNow");
+    const startAll = vi.spyOn(q, "startAll");
+    const pauseAll = vi.spyOn(q, "pauseAll");
+    ui = renderUI(
+      <StoreContext.Provider value={makeTestStore({ queue: q, section: "downloads" })}>
+        <Downloads />
+      </StoreContext.Provider>,
+    );
+    await vi.waitFor(() => expect(ui!.frame()).toContain("kubuntu 25.10"));
+
+    ui!.press("r");
+    await vi.waitFor(() => expect(startNow).toHaveBeenCalledWith("q2"));
+    ui!.press("a");
+    await vi.waitFor(() => expect(startAll).toHaveBeenCalledTimes(1));
+    ui!.press("A");
+    await vi.waitFor(() => expect(pauseAll).toHaveBeenCalledTimes(1));
+  });
 });
 
 describe("Downloads page keys", () => {

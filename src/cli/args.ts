@@ -1,10 +1,16 @@
 import { isIPv6 } from "node:net";
 import { isInfoHash } from "../sources/magnet";
+import { parseSearchLanguage, type SearchLanguage } from "../sources/language";
 import { parseDuration } from "../util/duration";
 import { validPort, type NetworkOptions } from "../download/network";
 import { isHelpTopic, type HelpTopic } from "./help";
 
 export type SearchCategory = "games" | "movies" | "tv" | "anime";
+
+export interface PerformanceOptions {
+  maxDownloads?: number;
+  maxConns?: number;
+}
 
 export type CliCommand =
   | { kind: "version" }
@@ -15,11 +21,15 @@ export type CliCommand =
       initialTorrent?: string;
       playlist?: boolean;
       network?: NetworkOptions;
+      maxDownloads?: number;
+      maxConns?: number;
     }
   | {
       kind: "watch";
       playlist?: boolean;
       network?: NetworkOptions;
+      maxDownloads?: number;
+      maxConns?: number;
       dir: string;
       downloadDir?: string;
       seedTimeMs?: number;
@@ -30,6 +40,8 @@ export type CliCommand =
       kind: "serve";
       playlist?: boolean;
       network?: NetworkOptions;
+      maxDownloads?: number;
+      maxConns?: number;
       port?: number;
       host?: string;
       token?: string;
@@ -42,6 +54,7 @@ export type CliCommand =
       kind: "seed";
       path: string;
       network?: NetworkOptions;
+      maxConns?: number;
       seedTimeMs?: number;
       deleteFiles?: boolean;
       daemon?: boolean;
@@ -53,6 +66,7 @@ export type CliCommand =
       kind: "search";
       query: string;
       category?: SearchCategory;
+      lang?: SearchLanguage;
       timeoutMs?: number;
       network?: NetworkOptions;
     }
@@ -100,9 +114,75 @@ function seedTimeFrom(raw: string | undefined): number | undefined {
 }
 
 export function parseCliArgs(argv: string[]): CliCommand {
-  const taken = takeNetworkFlags(argv);
+  const perf = takePerformanceFlags(argv);
+  if (perf.error !== undefined) return { kind: "invalid", arg: perf.error };
+  const taken = takeNetworkFlags(perf.rest);
   if (taken.error !== undefined) return { kind: "invalid", arg: taken.error };
-  return withNetwork(withPlaylist(taken.rest), taken.network);
+  return withPerformance(withNetwork(withPlaylist(taken.rest), taken.network), perf.perf);
+}
+
+function takePerformanceFlags(argv: string[]): {
+  rest: string[];
+  perf?: PerformanceOptions;
+  error?: string;
+} {
+  const rest: string[] = [];
+  const perf: PerformanceOptions = {};
+  let any = false;
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i]!;
+    if (arg !== "--max-downloads" && arg !== "--max-conns") {
+      rest.push(arg);
+      continue;
+    }
+    // Keep `cmd --help` returning help even if --max-downloads is incomplete?
+    // When followed by a value, validate strictly like network flags.
+    const value = argv[i + 1];
+    if (value === undefined || value.startsWith("--") || !value.trim()) {
+      return { rest, error: `${arg} (missing value)` };
+    }
+    i++;
+    const n = Number(value.trim());
+    if (arg === "--max-downloads") {
+      if (!Number.isInteger(n) || n < 0) {
+        return { rest, error: `${arg} (expected non-negative integer, got '${value}')` };
+      }
+      perf.maxDownloads = n;
+    } else {
+      if (!Number.isInteger(n) || n < 1) {
+        return { rest, error: `${arg} (expected positive integer, got '${value}')` };
+      }
+      perf.maxConns = n;
+    }
+    any = true;
+  }
+  return any ? { rest, perf } : { rest };
+}
+
+function withPerformance(cmd: CliCommand, perf?: PerformanceOptions): CliCommand {
+  if (!perf) return cmd;
+  switch (cmd.kind) {
+    case "run":
+    case "watch":
+    case "serve":
+      return { ...cmd, ...perf };
+    case "seed":
+      if (perf.maxDownloads !== undefined) {
+        return { kind: "invalid", arg: "--max-downloads (use with the TUI, watch, or serve)" };
+      }
+      return { ...cmd, ...(perf.maxConns !== undefined ? { maxConns: perf.maxConns } : {}) };
+    case "invalid":
+    case "help":
+    case "version":
+      return cmd;
+    default:
+      return {
+        kind: "invalid",
+        arg: perf.maxDownloads !== undefined
+          ? "--max-downloads (use with the TUI, watch, or serve)"
+          : "--max-conns (use with the TUI, watch, serve, or seed)",
+      };
+  }
 }
 
 function withPlaylist(argv: string[]): CliCommand {
@@ -199,16 +279,35 @@ function parseCommand(argv: string[]): CliCommand {
   if (a === "attach") return { kind: "attach" };
   if (a === "update") return { kind: "update", force: args.slice(1).includes("--force") };
   if (a === "search") {
-    const { flags, rest } = readFlags(args.slice(1));
+    const rawArgs = args.slice(1);
+    const hasVostfr = rawArgs.includes("--vostfr");
+    const hasVf = rawArgs.includes("--vf");
+    const stripped = rawArgs.filter((x) => x !== "--vostfr" && x !== "--vf");
+    const { flags, rest } = readFlags(stripped);
     const unknownFlag = Object.keys(flags).find(
-      (flag) => flag !== "category" && flag !== "timeout",
+      (flag) => flag !== "category" && flag !== "timeout" && flag !== "lang",
     );
     const danglingFlag = rest.find((arg) => arg.startsWith("--"));
     if (unknownFlag) return { kind: "invalid", arg: `search (unknown --${unknownFlag})` };
     if (danglingFlag) return { kind: "invalid", arg: `search (invalid ${danglingFlag})` };
 
     const query = rest.join(" ").trim();
-    if (!query) return { kind: "invalid", arg: "search (missing query)" };
+    if (!query && !hasVostfr && !hasVf && flags.lang === undefined) {
+      return { kind: "invalid", arg: "search (missing query)" };
+    }
+
+    let lang: SearchLanguage | undefined;
+    if (flags.lang !== undefined) {
+      const parsedLang = parseSearchLanguage(flags.lang);
+      if (!parsedLang) return { kind: "invalid", arg: `search (invalid lang '${flags.lang}')` };
+      lang = parsedLang;
+    } else if (hasVostfr && hasVf) {
+      lang = "fr";
+    } else if (hasVostfr) {
+      lang = "vostfr";
+    } else if (hasVf) {
+      lang = "vf";
+    }
 
     // Unlike --seed-time, 0 is refused rather than read as "no limit": a
     // caller passing down what is left of its own budget should get an error
@@ -219,14 +318,27 @@ function parseCommand(argv: string[]): CliCommand {
     }
 
     const category = flags.category;
-    if (category === undefined) return { kind: "search", query, timeoutMs };
+    if (category === undefined) {
+      return {
+        kind: "search",
+        query,
+        timeoutMs,
+        ...(lang !== undefined ? { lang } : {}),
+      };
+    }
     if (
       category === "games" ||
       category === "movies" ||
       category === "tv" ||
       category === "anime"
     ) {
-      return { kind: "search", query, category, timeoutMs };
+      return {
+        kind: "search",
+        query,
+        category,
+        timeoutMs,
+        ...(lang !== undefined ? { lang } : {}),
+      };
     }
     return { kind: "invalid", arg: `search (invalid category '${category}')` };
   }

@@ -1,6 +1,11 @@
 import { useEffect, useState } from "react";
 import { SOURCES } from "../../sources/registry";
 import { cachedSearch } from "../../sources/cache";
+import {
+  expandSearchQueries,
+  searchSourceWithLanguage,
+  type SearchLanguage,
+} from "../../sources/language";
 import { dedupeResults } from "../dedupe";
 import { defaultOrder } from "../sort";
 import { HttpError } from "../../util/net";
@@ -49,15 +54,24 @@ function idleState(): ConcurrentSearchState {
 // leading-throttle the queue hooks in store.ts use for `update` events.
 const RESULT_FLUSH_MS = 150;
 
-export function useConcurrentSearch(query: string): ConcurrentSearchState {
+export function useConcurrentSearch(
+  query: string,
+  lang: SearchLanguage = "all",
+): ConcurrentSearchState {
   const [state, setState] = useState<ConcurrentSearchState>(idleState);
 
   useEffect(() => {
     const ctrl = new AbortController();
     let alive = true;
     const collected: TorrentResult[] = [];
-    const per = blankPerSource(true);
-    let done = 0;
+    const activeSources = SOURCES.filter(
+      (s) => expandSearchQueries(query, lang, s).length > 0,
+    );
+    const per = blankPerSource(false);
+    for (const s of activeSources) {
+      per[s.id] = { loading: true, error: null, code: null, count: 0 };
+    }
+    let done = SOURCES.length - activeSources.length;
     let timer: ReturnType<typeof setTimeout> | null = null;
 
     const flush = (): void => {
@@ -91,13 +105,19 @@ export function useConcurrentSearch(query: string): ConcurrentSearchState {
     setState({
       results: [],
       perSource: { ...per },
-      loading: true,
-      done: 0,
+      loading: activeSources.length > 0,
+      done,
       total: SOURCES.length,
     });
 
-    for (const source of SOURCES) {
-      cachedSearch(source, query, { signal: ctrl.signal })
+    for (const source of activeSources) {
+      searchSourceWithLanguage(
+        source,
+        query,
+        lang,
+        (src, q, opts) => cachedSearch(src, q, opts),
+        { signal: ctrl.signal },
+      )
         .then((res) => {
           if (!alive) return;
           collected.push(...res);
@@ -124,7 +144,7 @@ export function useConcurrentSearch(query: string): ConcurrentSearchState {
       ctrl.abort();
       if (timer) clearTimeout(timer);
     };
-  }, [query]);
+  }, [query, lang]);
 
   return state;
 }

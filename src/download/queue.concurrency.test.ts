@@ -97,4 +97,37 @@ describe("DownloadQueue concurrent-download cap (TORLINK_MAX_DOWNLOADS)", () => 
     expect(Object.values(statuses(q)).every((v) => v === "downloading")).toBe(true);
     q.suspend();
   });
+
+  it("supports startNow, startAll, pauseAll, and dynamic setMaxDownloads", () => {
+    const q = new DownloadQueue({ maxDownloads: 1 });
+    q.add(mk(1), "/d");
+    q.add(mk(2), "/d");
+    q.add(mk(3), "/d");
+    expect(q.activeCount).toBe(1);
+    expect(statuses(q)[mk(2).id]).toBe("queued");
+
+    expect(q.startNow(mk(2).id)).toBe(true);
+    expect(q.activeCount).toBe(2);
+    expect(statuses(q)[mk(2).id]).toBe("downloading");
+
+    expect(q.pauseAll()).toBe(3);
+    expect(q.activeCount).toBe(0);
+    expect(Object.values(statuses(q)).every((v) => v === "paused")).toBe(true);
+
+    expect(q.startAll()).toBe(3);
+    expect(q.activeCount).toBe(3);
+    expect(Object.values(statuses(q)).every((v) => v === "downloading")).toBe(true);
+
+    const q2 = new DownloadQueue({ maxDownloads: 1 });
+    q2.add(mk(1), "/d");
+    q2.add(mk(2), "/d");
+    q2.add(mk(3), "/d");
+    expect(q2.activeCount).toBe(1);
+    q2.setMaxDownloads(0);
+    expect(q2.getMaxDownloads()).toBe(0);
+    expect(q2.activeCount).toBe(3);
+
+    q.suspend();
+    q2.suspend();
+  });
 });

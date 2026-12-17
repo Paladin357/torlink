@@ -146,7 +146,13 @@ export function App({
     let alive = true;
     void (async () => {
       const cfg = await loadConfig();
-      const q = new DownloadQueue({ playlist });
+      const q = new DownloadQueue({
+        playlist,
+        maxDownloads:
+          process.env.TORLINK_MAX_DOWNLOADS !== undefined ? undefined : cfg.maxDownloads,
+        maxConns: process.env.TORLINK_MAX_CONNS !== undefined ? undefined : cfg.maxConns,
+        strategy: process.env.TORLINK_STRATEGY !== undefined ? undefined : cfg.strategy,
+      });
       q.setTrackers(cfg.trackers);
       // Crash-boot breaker: a marker left behind by the previous boot means it
       // died mid-restore, so this one restores everything paused with the

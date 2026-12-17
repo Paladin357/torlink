@@ -8,6 +8,11 @@ import { Panel } from "./Panel";
 import { Rule } from "./Rule";
 import { useConcurrentSearch } from "../hooks/useConcurrentSearch";
 import { getSource, SOURCES } from "../../sources/registry";
+import {
+  languageLabel,
+  nextSearchLanguage,
+  type SearchLanguage,
+} from "../../sources/language";
 import { pageStep, stickCursor, wrapStep, windowStart, resultsPanelOuter } from "../move";
 import { sortResults, nextSort, sortLabel, sortArrow, type Sort, type SortField } from "../sort";
 import { filterResults } from "../filter";
@@ -152,7 +157,8 @@ export function Results() {
     listRows,
   } = useStore();
 
-  const search = useConcurrentSearch(query);
+  const [lang, setLang] = useState<SearchLanguage>("all");
+  const search = useConcurrentSearch(query, lang);
 
   const [sort, setSort] = useState<Sort>("none");
   const [hideDead, setHideDead] = useState(false);
@@ -254,12 +260,26 @@ export function Results() {
       }
       if (input === "s") {
         setSort((cur) => nextSort(cur));
+      } else if (input === "v") {
+        setLang((cur) => nextSearchLanguage(cur));
       } else if (input === "z") {
         setHideDead((on) => !on);
       } else if (input === "f") {
         setMode("filter");
       } else if (results.length === 0) {
         return;
+      } else if (input === "a") {
+        setMarked((cur) => {
+          const allMarked = results.every((r) => cur.has(r.infoHash));
+          if (allMarked) {
+            const next = new Set(cur);
+            for (const r of results) next.delete(r.infoHash);
+            return next;
+          }
+          const next = new Set(cur);
+          for (const r of results) next.add(r.infoHash);
+          return next;
+        });
       } else if (key.downArrow || input === "j") {
         moveTo(wrapStep(clamped, 1, results.length));
       } else if (paged !== undefined) {
@@ -365,9 +385,12 @@ export function Results() {
   const statusRoom = Math.max(24, contentWidth - 4);
 
   const sortNote = sort === "none" ? "" : `  ${ICON.dot} sort: ${sortLabel(sort)}`;
+  const langNote = lang === "all" ? "" : `  ${ICON.dot} lang: ${languageLabel(lang)}`;
   const filterNote = hideDead ? `  ${ICON.dot} alive only` : "";
   const head = browsing
-    ? "newest across all sources"
+    ? lang === "all"
+      ? "newest across all sources"
+      : `latest ${languageLabel(lang)}`
     : `${results.length} result${results.length === 1 ? "" : "s"}`;
 
   const status = () => {
@@ -377,7 +400,7 @@ export function Results() {
       if (results.length > 0)
         return (
           <Text>
-            <Text dimColor>{`${head}${sortNote}${filterNote}  `}</Text>
+            <Text dimColor>{`${head}${langNote}${sortNote}${filterNote}  `}</Text>
             <Spinner />
           </Text>
         );
@@ -419,9 +442,13 @@ export function Results() {
       const elsewhere = search.results.length > 0 && activeCat?.group;
       const none = elsewhere
         ? `No ${activeCat.label.toLowerCase()} results yet.${own ? "" : " Try another tab or a search."}`
-        : browsing
-          ? "Nothing new right now."
-          : `No results for "${truncate(query, 28)}".`;
+        : lang !== "all"
+          ? browsing
+            ? `No ${languageLabel(lang)} releases right now. Press v to switch.`
+            : `No ${languageLabel(lang)} results for "${truncate(query, 24)}".`
+          : browsing
+            ? "Nothing new right now."
+            : `No results for "${truncate(query, 28)}".`;
       if (!own) return <Text dimColor>{none}</Text>;
       return (
         <Text>
@@ -430,7 +457,7 @@ export function Results() {
         </Text>
       );
     }
-    const tail = `${sortNote}${filterNote}`;
+    const tail = `${langNote}${sortNote}${filterNote}`;
     if (erroredCount === 0) return <Text dimColor>{`${head}${tail}`}</Text>;
     const failed = ownFailures(SOURCES);
     const own = worded(failed);
@@ -462,6 +489,7 @@ export function Results() {
   return (
     <Box flexDirection="column">
       <SearchBar
+        title={lang === "all" ? "search" : `search · ${languageLabel(lang)}`}
         width={contentWidth}
         value={query}
         editing={mode === "search"}

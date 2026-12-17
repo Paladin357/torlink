@@ -38,6 +38,12 @@ if (cmd.kind === "invalid") {
 // replays argv, so the flags survive where the environment would not. The
 // bind is armed now, before any mode can open a socket (#164).
 if ("network" in cmd && cmd.network) exportNetworkEnv(cmd.network);
+if ("maxDownloads" in cmd && cmd.maxDownloads !== undefined) {
+  process.env.TORLINK_MAX_DOWNLOADS = String(cmd.maxDownloads);
+}
+if ("maxConns" in cmd && cmd.maxConns !== undefined) {
+  process.env.TORLINK_MAX_CONNS = String(cmd.maxConns);
+}
 if (process.env.TORLINK_INTERFACE) armInterface(process.env.TORLINK_INTERFACE);
 
 // An unhandled promise rejection must never take the whole app down: webtorrent
@@ -145,7 +151,7 @@ if (cmd.kind === "update") {
       return import("./cli/search");
     })
     .then(({ runSearch }) =>
-      runSearch({ query: cmd.query, category: cmd.category, timeoutMs: cmd.timeoutMs }),
+      runSearch({ query: cmd.query, category: cmd.category, lang: cmd.lang, timeoutMs: cmd.timeoutMs }),
     )
     .then(({ document, exitCode }) => {
       // Leave once the document is flushed instead of when the event loop

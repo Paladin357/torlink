@@ -20,6 +20,9 @@ describe("help pages", () => {
   it("names every flag and every topic on the card", () => {
     for (const flag of [
       "--category",
+      "--lang",
+      "--vostfr",
+      "--vf",
       "--timeout",
       "--to",
       "--seed-time",
@@ -30,6 +33,8 @@ describe("help pages", () => {
       "--token",
       "--dir",
       "--no-playlist",
+      "--max-downloads",
+      "--max-conns",
       "--interface",
       "--peer-port",
       "--dht-port",

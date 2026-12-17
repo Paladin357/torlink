@@ -10,6 +10,7 @@ import {
   type Source,
   type SourceGroup,
   type SourceId,
+  type SourceLanguage,
   type TorrentResult,
 } from "./types";
 
@@ -53,6 +54,8 @@ export interface FeedSourceOptions {
   label: string;
   url: string;
   groups: readonly SourceGroup[];
+  language?: SourceLanguage;
+  rawQuery?: boolean;
 }
 
 export interface FeedReport {
@@ -399,6 +402,8 @@ export function feedSource(o: FeedSourceOptions): Source {
     homepage: new URL(o.url).origin,
     // Decided row by row (TorrentResult.healthKnown).
     reportsHealth: false,
+    ...(o.language !== undefined ? { language: o.language } : {}),
+    ...(o.rawQuery ? { rawQuery: true } : {}),
     search: (query, opts) => search(o, query, opts),
   };
 }

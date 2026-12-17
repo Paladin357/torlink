@@ -3,6 +3,12 @@ import { configFile, defaultDownloadDir } from "./paths";
 import { OWNER_ONLY, serializeWrites, writeJsonAtomic } from "../util/atomic";
 import { decodeText } from "../util/decode";
 
+export type PieceStrategy = "rarest" | "sequential";
+
+export const DEFAULT_MAX_DOWNLOADS = 0; // 0 = unlimited simultaneous downloads
+export const DEFAULT_MAX_CONNS = 150;
+export const DEFAULT_STRATEGY: PieceStrategy = "rarest";
+
 export interface Config {
   downloadDir: string;
   trackers: string[];
@@ -12,6 +18,9 @@ export interface Config {
   // Written by hand: false keeps the splash plain all year. Left out, it
   // follows the season (snow in December).
   seasonal?: false;
+  maxDownloads?: number;
+  maxConns?: number;
+  strategy?: PieceStrategy;
 }
 
 export const defaultConfig: Config = {
@@ -38,6 +47,23 @@ export async function loadConfig(): Promise<Config> {
         ? parsed.trackers.filter((t): t is string => typeof t === "string" && t.length > 0)
         : [],
     };
+    if (
+      typeof parsed.maxDownloads === "number" &&
+      Number.isFinite(parsed.maxDownloads) &&
+      parsed.maxDownloads >= 0
+    ) {
+      cfg.maxDownloads = Math.floor(parsed.maxDownloads);
+    }
+    if (
+      typeof parsed.maxConns === "number" &&
+      Number.isFinite(parsed.maxConns) &&
+      parsed.maxConns >= 1
+    ) {
+      cfg.maxConns = Math.floor(parsed.maxConns);
+    }
+    if (parsed.strategy === "sequential" || parsed.strategy === "rarest") {
+      cfg.strategy = parsed.strategy;
+    }
     const corners: unknown = parsed.corners;
     if (typeof corners === "string" && corners.trim().toLowerCase() === "square") {
       cfg.corners = "square";

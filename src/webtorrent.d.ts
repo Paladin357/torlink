@@ -56,6 +56,9 @@ declare module "webtorrent" {
   interface TorrentOptions {
     path?: string;
     announce?: string[];
+    strategy?: "rarest" | "sequential";
+    storeCacheSlots?: number;
+    maxWebConns?: number;
     // Overrides the torrent's own flag: no DHT and no peer exchange for it.
     private?: boolean;
     // What getFileModtimes gave when the torrent was last whole. While every
@@ -67,6 +70,7 @@ declare module "webtorrent" {
     maxConns?: number;
     dht?: boolean;
     utp?: boolean;
+    utPex?: boolean;
     tracker?: boolean | { wrtc?: boolean };
     torrentPort?: number;
     dhtPort?: number;
@@ -74,6 +78,8 @@ declare module "webtorrent" {
     natPmp?: boolean;
     natUpnp?: boolean | "permanent";
     secure?: 0 | 1 | 2;
+    downloadLimit?: number;
+    uploadLimit?: number;
   }
 
   class WebTorrent extends EventEmitter {

@@ -6,7 +6,10 @@ export type BuiltInSourceId =
   | "subsplease"
   | "tpb-movies"
   | "tpb-tv"
-  | "bittorrented";
+  | "bittorrented"
+  | "knaben-movies"
+  | "knaben-tv"
+  | "knaben-anime";
 
 // An indexer the user added in config.json is a source with an id of its own,
 // built from the name they gave it (see config/indexers.ts), so an id is a
@@ -20,6 +23,8 @@ export const CUSTOM_SOURCE_PREFIX = "custom:";
 export const LINK_KEY = "link:";
 
 export type SourceGroup = "Games" | "Movies" | "TV" | "Anime";
+
+export type SourceLanguage = "vostfr" | "vf" | "fr";
 
 export interface TorrentResult {
   infoHash: string;
@@ -59,5 +64,9 @@ export interface Source {
   // none, so seeders: 0 means unknown, not dead (the alive-only filter must
   // never drop those rows).
   reportsHealth: boolean;
+  // Optional language specialization declared by a custom indexer in config.json.
+  language?: SourceLanguage;
+  // Send the user query unmodified without appending VOSTFR/VF/FRENCH suffixes.
+  rawQuery?: boolean;
   search(query: string, opts?: SearchOptions): Promise<TorrentResult[]>;
 }

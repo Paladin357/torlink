@@ -53,7 +53,29 @@ export interface AddHandlers {
   onTracker?: (refusal: string | null) => void;
 }
 
+export const DEFAULT_MAX_CONNS = 150;
+export const DEFAULT_STORE_CACHE_SLOTS = 64;
+export const DEFAULT_MAX_WEB_CONNS = 8;
+export type PieceStrategy = "rarest" | "sequential";
+
+function resolveMaxConns(explicit?: number): number {
+  if (typeof explicit === "number" && Number.isFinite(explicit) && explicit >= 1) {
+    return Math.floor(explicit);
+  }
+  const envVal = Number(process.env.TORLINK_MAX_CONNS);
+  return Number.isFinite(envVal) && envVal >= 1 ? Math.floor(envVal) : DEFAULT_MAX_CONNS;
+}
+
+function resolveStrategy(explicit?: PieceStrategy): PieceStrategy {
+  if (explicit === "rarest" || explicit === "sequential") return explicit;
+  const envVal = process.env.TORLINK_STRATEGY?.trim().toLowerCase();
+  if (envVal === "sequential" || envVal === "rarest") return envVal;
+  return "rarest";
+}
+
 export interface EngineOptions extends NetworkOptions {
+  maxConns?: number;
+  strategy?: PieceStrategy;
   onNetwork?: (status: NetworkStatus) => void;
   // Test seams: where the interface guard reads the interface table, and how
   // often it looks.
@@ -206,6 +228,8 @@ export class TorrentEngine {
   private waiting: string[] = [];
   private checking: string | null = null;
   private net: NetworkOptions;
+  private maxConns: number;
+  private strategy: PieceStrategy;
   private readonly onNetwork: ((status: NetworkStatus) => void) | undefined;
   private readonly interfaces: (() => InterfaceTable) | undefined;
   private readonly guardIntervalMs: number | undefined;
@@ -227,10 +251,12 @@ export class TorrentEngine {
   private lastError: string | null = null;
 
   constructor(opts: EngineOptions = {}) {
-    const { onNetwork, interfaces, guardIntervalMs, ...net } = opts;
+    const { onNetwork, interfaces, guardIntervalMs, maxConns, strategy, ...net } = opts;
     this.onNetwork = onNetwork;
     this.interfaces = interfaces;
     this.guardIntervalMs = guardIntervalMs;
+    this.maxConns = resolveMaxConns(maxConns);
+    this.strategy = resolveStrategy(strategy);
     this.net = applyNetworkPatch(networkFromEnv(), net);
     this.applyNetwork();
   }
@@ -411,6 +437,7 @@ export class TorrentEngine {
       // 1.10 never encrypted, so neither does this.
       const opts = {
         secure: 0 as const,
+        maxConns: this.maxConns,
         lsd: false,
         ...(this.net.peerPort ? { torrentPort: this.net.peerPort } : {}),
         ...(this.net.dhtPort ? { dhtPort: this.net.dhtPort } : {}),
@@ -522,6 +549,13 @@ export class TorrentEngine {
       source = typeof reg.source === "function" ? reg.source() : reg.source;
       const opts = {
         path: reg.dir,
+        ...(!reg.whole
+          ? {
+              strategy: this.strategy,
+              storeCacheSlots: DEFAULT_STORE_CACHE_SLOTS,
+              maxWebConns: DEFAULT_MAX_WEB_CONNS,
+            }
+          : {}),
         ...(reg.announce ? { announce: reg.announce } : {}),
         ...(reg.private ? { private: true } : {}),
         ...(reg.whole?.length ? { fileModtimes: reg.whole } : {}),

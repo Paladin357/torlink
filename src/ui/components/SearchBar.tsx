@@ -4,6 +4,7 @@ import { Panel } from "./Panel";
 import { COLOR, ICON } from "../theme";
 
 interface SearchBarProps {
+  title?: string;
   width: number;
   value: string;
   placeholder?: string;
@@ -15,6 +16,7 @@ interface SearchBarProps {
 }
 
 export function SearchBar({
+  title = "search",
   width,
   value,
   placeholder = "Search torrents…",
@@ -25,7 +27,7 @@ export function SearchBar({
   onExitLeft,
 }: SearchBarProps) {
   return (
-    <Panel title="search" width={width} focused={editing} height={2}>
+    <Panel title={title} width={width} focused={editing} height={2}>
       <Box>
         <Text color={COLOR.accent}>{`${ICON.pointer} `}</Text>
         <Box flexGrow={1} minWidth={0}>

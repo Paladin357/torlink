@@ -521,3 +521,42 @@ describe("Results with a row added through its .torrent file", () => {
     expect(u.frame()).not.toMatch(/s3cret|index\.example/);
   });
 });
+
+describe("Results multi-select all & VOSTFR/VF toggle", () => {
+  const rowOf = (u: RenderedUI, needle: string): string =>
+    lines(u).find((l) => l.includes(needle)) ?? "";
+
+  it("a marks all visible rows and d downloads them simultaneously, a again clears marks", async () => {
+    const startDownload = vi.fn();
+    const u = await mount(LIST, { startDownload });
+    u.press("a");
+    await vi.waitFor(() => {
+      expect(rowOf(u, "ubuntu 24.04 desktop")).toContain("✓");
+      expect(rowOf(u, "24 hour timelapse")).toContain("✓");
+    });
+
+    u.press("a");
+    await vi.waitFor(() => {
+      expect(rowOf(u, "ubuntu 24.04 desktop")).not.toContain("✓");
+      expect(rowOf(u, "24 hour timelapse")).not.toContain("✓");
+    });
+
+    u.press("a");
+    await vi.waitFor(() => expect(rowOf(u, "ubuntu 24.04 desktop")).toContain("✓"));
+    u.press("d");
+    await vi.waitFor(() => expect(startDownload).toHaveBeenCalledTimes(LIST.length));
+  });
+
+  it("v cycles search language mode through VOSTFR, VF, FR, and all", async () => {
+    const u = await mount();
+    expect(u.frame()).not.toContain("lang:");
+    u.press("v");
+    await vi.waitFor(() => expect(u.frame()).toContain("VOSTFR"));
+    u.press("v");
+    await vi.waitFor(() => expect(u.frame()).toContain("VF"));
+    u.press("v");
+    await vi.waitFor(() => expect(u.frame()).toContain("lang: FR"));
+    u.press("v");
+    await vi.waitFor(() => expect(u.frame()).not.toContain("lang:"));
+  });
+});

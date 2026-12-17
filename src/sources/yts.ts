@@ -15,6 +15,7 @@ interface YtsTorrent {
 interface YtsMovie {
   title_long?: string;
   title?: string;
+  language?: string;
   date_uploaded_unix?: number;
   torrents?: YtsTorrent[];
 }
@@ -51,10 +52,14 @@ async function search(query: string, opts: SearchOptions = {}): Promise<TorrentR
   const out: TorrentResult[] = [];
   for (const movie of json.data?.movies ?? []) {
     const base = movie.title_long || movie.title || "Unknown";
+    const langTag =
+      movie.language && movie.language.toLowerCase() === "fr" && !/\b(fr|french|vf)\b/i.test(base)
+        ? "FR"
+        : undefined;
     for (const t of movie.torrents ?? []) {
       if (!t.hash) continue;
       const infoHash = t.hash.toLowerCase();
-      const tag = [t.quality, t.type].filter(Boolean).join(" ");
+      const tag = [t.quality, t.type, langTag].filter(Boolean).join(" ");
       const name = tag ? `${base} [${tag}]` : base;
       out.push({
         infoHash,

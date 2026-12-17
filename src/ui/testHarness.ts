@@ -130,6 +130,11 @@ export function fakeQueue(
     },
     cancel: (): void => {},
     togglePause: (): void => {},
+    startNow: (): boolean => false,
+    startAll: (): number => 0,
+    pauseAll: (): number => 0,
+    getMaxDownloads: (): number => 0,
+    setMaxDownloads: (): void => {},
     retryFailed: (): void => {},
   };
   return stub as unknown as DownloadQueue;

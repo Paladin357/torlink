@@ -1,8 +1,9 @@
 import { promises as fs } from "node:fs";
 import { configFile } from "./paths";
 import { feedSource, QUERY_SLOT } from "../sources/feed";
+import { parseSearchLanguage } from "../sources/language";
 import { setCustomSources } from "../sources/registry";
-import { CUSTOM_SOURCE_PREFIX, type Source, type SourceGroup } from "../sources/types";
+import { CUSTOM_SOURCE_PREFIX, type Source, type SourceGroup, type SourceLanguage } from "../sources/types";
 import { allowLocal } from "../util/bind";
 import { decodeText } from "../util/decode";
 import { cleanText, truncate } from "../util/format";
@@ -49,6 +50,14 @@ function categoriesOf(raw: unknown): SourceGroup[] | string {
   return groups;
 }
 
+function languageOf(raw: unknown): SourceLanguage | undefined | { error: string } {
+  if (raw === undefined) return undefined;
+  if (typeof raw !== "string") return { error: `unknown lang ${JSON.stringify(raw)} (vostfr, vf, fr)` };
+  const parsed = parseSearchLanguage(raw);
+  if (!parsed) return { error: `unknown lang ${JSON.stringify(raw)} (vostfr, vf, fr)` };
+  return parsed === "all" ? undefined : parsed;
+}
+
 export function parseIndexers(raw: unknown): ParsedIndexers {
   const out: ParsedIndexers = { sources: [], problems: [] };
   if (raw === undefined) return out;
@@ -78,13 +87,27 @@ export function parseIndexers(raw: unknown): ParsedIndexers {
     }
     const groups = categoriesOf(e.categories);
     if (typeof groups === "string") return skip(groups);
+    const language = languageOf(e.lang);
+    if (typeof language === "object") return skip(language.error);
+    if (e.rawQuery !== undefined && typeof e.rawQuery !== "boolean") {
+      return skip(`"rawQuery" must be true or false`);
+    }
 
     // An indexer running on this machine has to stay reachable while torlink is
     // bound to an interface (see allowLocal in util/bind.ts).
     allowLocal(e.url);
 
     taken.add(slug);
-    out.sources.push(feedSource({ id: `${CUSTOM_SOURCE_PREFIX}${slug}`, label: name, url: e.url, groups }));
+    out.sources.push(
+      feedSource({
+        id: `${CUSTOM_SOURCE_PREFIX}${slug}`,
+        label: name,
+        url: e.url,
+        groups,
+        ...(language !== undefined ? { language } : {}),
+        ...(e.rawQuery ? { rawQuery: true } : {}),
+      }),
+    );
   });
   return out;
 }

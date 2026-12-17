@@ -23,7 +23,7 @@ export type Region = "sidebar" | "content" | "help";
 
 export type CaptureMode = "none" | "text" | "esc";
 
-export type DownloadFocus = "downloading" | "paused" | "failed" | "recent";
+export type DownloadFocus = "downloading" | "queued" | "paused" | "failed" | "recent";
 
 export type SeedFocus = "seeding" | "paused" | "missing" | "idle";
 

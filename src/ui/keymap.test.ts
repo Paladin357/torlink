@@ -29,6 +29,7 @@ describe("downloads/seeding key vocabulary", () => {
     const rows = [
       footerHints("sidebar", "downloads", null, null),
       footerHints("content", "downloads", "downloading", null),
+      footerHints("content", "downloads", "queued", null),
       footerHints("content", "downloads", "paused", null),
       footerHints("content", "downloads", "failed", null),
       footerHints("content", "downloads", "recent", null),

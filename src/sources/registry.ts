@@ -1,6 +1,7 @@
 import { bittorrented } from "./bittorrented";
 import { eztv } from "./eztv";
 import { fitgirl } from "./fitgirl";
+import { knabenAnime, knabenMovies, knabenTv } from "./knaben";
 import { nyaa } from "./nyaa";
 import { subsplease } from "./subsplease";
 import { tpbMovies, tpbTv } from "./piratebay";
@@ -11,9 +12,12 @@ const BUILT_IN: readonly Source[] = [
   fitgirl,
   yts,
   tpbMovies,
+  knabenMovies,
   eztv,
   tpbTv,
+  knabenTv,
   nyaa,
+  knabenAnime,
   subsplease,
   bittorrented,
 ];

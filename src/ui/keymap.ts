@@ -27,8 +27,10 @@ export const HELP_GROUPS: HelpGroup[] = [
     title: "Search",
     hints: [
       { keys: "/", label: "Edit search" },
+      { keys: "v", label: "VOSTFR / VF / FR mode" },
       { keys: "f", label: "Filter list" },
       { keys: "␣", label: "Mark for batch" },
+      { keys: "a", label: "Select / clear all" },
       { keys: "d", label: "Download (shift+d: folder)" },
       { keys: "s", label: "Sort results" },
       { keys: "z", label: "Hide dead torrents" },
@@ -42,6 +44,8 @@ export const HELP_GROUPS: HelpGroup[] = [
     title: "Downloads",
     hints: [
       { keys: "p", label: "Pause/resume" },
+      { keys: "r", label: "Start queued now" },
+      { keys: "a", label: "Start all (shift+a: pause)" },
       { keys: "c", label: "Cancel or remove (shift+c: all)" },
       { keys: "f", label: "Retry failed" },
       { keys: "d", label: "Download again" },
@@ -96,8 +100,27 @@ export function footerHints(
     return [{ keys: "p", label }, { keys: "c", label: "Remove from list" }, FOLDER, SWITCH, ALWAYS];
   }
   if (section === "downloads") {
+    if (downloadFocus === "queued") {
+      return [
+        { keys: "r", label: "Start" },
+        { keys: "a", label: "Start all" },
+        { keys: "p", label: "Pause" },
+        { keys: "c", label: "Cancel" },
+        FOLDER,
+        SWITCH,
+        ALWAYS,
+      ];
+    }
     if (downloadFocus === "paused") {
-      return [{ keys: "p", label: "Resume" }, { keys: "c", label: "Cancel" }, FOLDER, TORRENT, SWITCH, ALWAYS];
+      return [
+        { keys: "p", label: "Resume" },
+        { keys: "a", label: "Start all" },
+        { keys: "c", label: "Cancel" },
+        FOLDER,
+        TORRENT,
+        SWITCH,
+        ALWAYS,
+      ];
     }
     if (downloadFocus === "failed") {
       return [{ keys: "f", label: "Retry" }, { keys: "c", label: "Remove" }, FOLDER, TORRENT, SWITCH, ALWAYS];

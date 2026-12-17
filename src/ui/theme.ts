@@ -37,6 +37,9 @@ const SOURCE_STYLE: Record<BuiltInSourceId, { tag: string; color: string }> = {
   "tpb-movies": { tag: "TPB", color: "#5fd0c5" },
   "tpb-tv": { tag: "TPB", color: "#5fd0c5" },
   bittorrented: { tag: "BT", color: "#7db8f0" },
+  "knaben-movies": { tag: "KNB", color: "#f39c6b" },
+  "knaben-tv": { tag: "KNB", color: "#f39c6b" },
+  "knaben-anime": { tag: "KNB", color: "#f39c6b" },
 };
 
 // Tolerant lookup: a source id may be absent (a pasted magnet / bare infohash) or
