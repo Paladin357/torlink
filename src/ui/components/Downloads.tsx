@@ -179,7 +179,7 @@ export function Downloads() {
 
   const inner = contentWidth - 4;
   const gap = 2;
-  const barW = Math.max(8, Math.min(28, Math.floor(inner * 0.4)));
+  const barW = Math.max(10, Math.min(30, Math.floor(inner * 0.4)));
   const statsW = Math.max(6, inner - MARK - GUTTER - barW - gap);
 
   const totalSpeed = active.reduce((sum, it) => sum + (it.status === "downloading" ? it.speed : 0), 0);

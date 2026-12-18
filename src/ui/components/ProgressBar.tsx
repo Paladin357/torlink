@@ -4,37 +4,15 @@ import { COLOR, RULE, lerpHex } from "../theme";
 import { SHEEN_PEAK, SHEEN_TICK_MS, sheenCenter, sheenIntensity, sheenPeriod } from "../sheen";
 
 const DEEP = "#7c5cd6";
+const MIN_VISIBLE_SEGMENT_FILL = 0.02;
 
 interface Run {
   color: string;
   text: string;
 }
 
-interface BarCell {
-  ch: "█" | "▓" | "▒" | "░";
-  color: string;
-}
-
 function ramp(t: number, deep: string, mid: string, bright: string): string {
   return t <= 0.5 ? lerpHex(deep, mid, t / 0.5) : lerpHex(mid, bright, (t - 0.5) / 0.5);
-}
-
-function groupRuns(cells: readonly BarCell[]): Run[] {
-  const out: Run[] = [];
-  for (const c of cells) {
-    const prev = out[out.length - 1];
-    if (prev && prev.color === c.color) prev.text += c.ch;
-    else out.push({ color: c.color, text: c.ch });
-  }
-  return out;
-}
-
-function paint(rs: Run[]) {
-  return rs.map((r, i) => (
-    <Text key={i} color={r.color}>
-      {r.text}
-    </Text>
-  ));
 }
 
 function baseCellColor(
@@ -55,25 +33,18 @@ function baseCellColor(
   return c;
 }
 
-function renderSegmentedCells(
-  segments: readonly number[],
-  activeSegments: readonly boolean[] | undefined,
-  width: number,
-  color: string,
-  animate: boolean,
-  tick: number,
-): BarCell[] {
-  const count = segments.length;
-  const denom = Math.max(1, width - 1);
-  const center = animate ? sheenCenter(tick, sheenPeriod(width)) : -99;
-  const pulse = animate && Math.floor(tick / 5) % 2 === 0;
-  const headColor = animate
-    ? pulse
-      ? SHEEN_PEAK
-      : COLOR.bright
-    : lerpHex(color, COLOR.text, 0.25);
+function paintRuns(runs: readonly Run[]) {
+  return runs.map((r, i) => (
+    <Text key={i} color={r.color}>
+      {r.text}
+    </Text>
+  ));
+}
 
-  const cells: BarCell[] = new Array<BarCell>(width);
+function fillFlagsForSegments(segments: readonly number[], width: number): boolean[] {
+  const filled = new Array<boolean>(width).fill(false);
+  const count = segments.length;
+  if (count === 0 || width <= 0) return filled;
 
   if (count <= width) {
     for (let s = 0; s < count; s++) {
@@ -81,52 +52,53 @@ function renderSegmentedCells(
       const colEnd = Math.floor(((s + 1) * width) / count) - 1;
       const span = Math.max(1, colEnd - colStart + 1);
       const fill = Math.max(0, Math.min(1, segments[s] ?? 0));
-      const local = fill * span;
-      const isCharging = Boolean(activeSegments?.[s]) && fill < 1;
-      const headCell = Math.min(span - 1, Math.floor(local));
 
-      for (let j = 0; j < span; j++) {
-        const idx = colStart + j;
-        const cellFill = Math.max(0, Math.min(1, local - j));
-        if (cellFill >= 0.99) {
-          cells[idx] = { ch: "█", color: baseCellColor(idx, denom, color, animate, center) };
-        } else if (cellFill >= 0.66) {
-          cells[idx] = { ch: "▓", color: headColor };
-        } else if (cellFill >= 0.33) {
-          cells[idx] = { ch: "▒", color: headColor };
-        } else if (cellFill > 0 || (isCharging && j === headCell)) {
-          cells[idx] = { ch: isCharging ? "▒" : "░", color: headColor };
-        } else {
-          cells[idx] = { ch: "░", color: RULE };
-        }
+      let cellsToFill = 0;
+      if (fill >= 0.999) {
+        cellsToFill = span;
+      } else if (fill >= MIN_VISIBLE_SEGMENT_FILL) {
+        cellsToFill =
+          span === 1 ? 0 : Math.min(span - 1, Math.max(1, Math.floor(fill * span)));
+      }
+
+      for (let j = 0; j < cellsToFill; j++) {
+        filled[colStart + j] = true;
       }
     }
-    return cells;
+    return filled;
   }
 
   for (let i = 0; i < width; i++) {
     const lo = Math.floor((i * count) / width);
     const hi = Math.max(lo + 1, Math.floor(((i + 1) * count) / width));
     let sum = 0;
-    let isCharging = false;
-    for (let s = lo; s < hi; s++) {
-      sum += Math.max(0, Math.min(1, segments[s] ?? 0));
-      if (activeSegments?.[s]) isCharging = true;
-    }
+    for (let s = lo; s < hi; s++) sum += Math.max(0, Math.min(1, segments[s] ?? 0));
     const avg = sum / (hi - lo);
-    if (avg >= 0.99) {
-      cells[i] = { ch: "█", color: baseCellColor(i, denom, color, animate, center) };
-    } else if (avg >= 0.66) {
-      cells[i] = { ch: "▓", color: headColor };
-    } else if (avg >= 0.33) {
-      cells[i] = { ch: "▒", color: headColor };
-    } else if (avg > 0 || isCharging) {
-      cells[i] = { ch: isCharging ? "▒" : "░", color: headColor };
-    } else {
-      cells[i] = { ch: "░", color: RULE };
-    }
+    filled[i] = avg >= 0.5;
   }
-  return cells;
+  return filled;
+}
+
+function buildSegmentedRuns(
+  segments: readonly number[],
+  width: number,
+  color: string,
+  animate: boolean,
+  center: number,
+): Run[] {
+  const flags = fillFlagsForSegments(segments, width);
+  const denom = Math.max(1, width - 1);
+  const out: Run[] = [];
+
+  for (let i = 0; i < width; i++) {
+    const isFilled = flags[i]!;
+    const ch = isFilled ? "█" : "░";
+    const cellColor = isFilled ? baseCellColor(i, denom, color, animate, center) : RULE;
+    const prev = out[out.length - 1];
+    if (prev && prev.color === cellColor && prev.text[0] === ch) prev.text += ch;
+    else out.push({ color: cellColor, text: ch });
+  }
+  return out;
 }
 
 export function ProgressBar({
@@ -135,7 +107,6 @@ export function ProgressBar({
   color = COLOR.accent,
   animate = false,
   segments,
-  activeSegments,
 }: {
   pct: number;
   width: number;
@@ -145,8 +116,13 @@ export function ProgressBar({
   activeSegments?: readonly boolean[];
 }) {
   const clamped = Math.max(0, Math.min(100, pct));
-  const filled = Math.round((clamped / 100) * width);
-  const empty = Math.max(0, width - filled);
+  const filled =
+    clamped >= 100
+      ? width
+      : clamped <= 0
+        ? 0
+        : Math.min(Math.max(0, width - 1), Math.round((clamped / 100) * width));
+  const empty = Math.max(0, width - Math.max(0, filled));
   const denom = Math.max(1, width - 1);
 
   const [tick, setTick] = useState(0);
@@ -157,24 +133,27 @@ export function ProgressBar({
     return () => clearInterval(timer);
   }, [animate]);
 
-  if (segments && segments.length > 0 && clamped < 100 && width > 0) {
-    const cells = renderSegmentedCells(segments, activeSegments, width, color, animate, tick);
-    return <Text>{paint(groupRuns(cells))}</Text>;
+  const center = animate ? sheenCenter(tick, sheenPeriod(width)) : -99;
+
+  if (segments && segments.length > 0 && width > 0) {
+    return <Text>{paintRuns(buildSegmentedRuns(segments, width, color, animate, center))}</Text>;
   }
 
   const track = empty > 0 ? <Text color={RULE}>{"░".repeat(empty)}</Text> : null;
 
-  if (filled === 0) return <Text>{track}</Text>;
+  if (filled <= 0) return <Text>{track}</Text>;
 
-  const center = animate ? sheenCenter(tick, sheenPeriod(width)) : -99;
-  const cells: BarCell[] = Array.from({ length: filled }, (_, i) => ({
-    ch: "█",
-    color: baseCellColor(i, denom, color, animate, center),
-  }));
+  const runs: Run[] = [];
+  for (let i = 0; i < filled; i++) {
+    const c = baseCellColor(i, denom, color, animate, center);
+    const prev = runs[runs.length - 1];
+    if (prev && prev.color === c) prev.text += "█";
+    else runs.push({ color: c, text: "█" });
+  }
 
   return (
     <Text>
-      {paint(groupRuns(cells))}
+      {paintRuns(runs)}
       {track}
     </Text>
   );

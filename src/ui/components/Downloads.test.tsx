@@ -203,7 +203,7 @@ describe("Downloads page keys", () => {
 });
 
 describe("Downloads segmented multi-part bar", () => {
-  it("renders segmented charging bars for multi-part torrents and live HTTP fetches", async () => {
+  it("renders segmented charging bars using original █/░ blocks without premature completion", async () => {
     const httpFetch: QueueItem = {
       id: "http:abc123",
       name: "ubuntu-24.04-desktop.iso",
@@ -221,8 +221,7 @@ describe("Downloads segmented multi-part bar", () => {
       eta: 104,
       isHttp: true,
       addedAt: NOW_MS,
-      segments: [1, 0, 0.5, 1, 0.25, 0.75, 0, 1, 0.4, 0.1],
-      activeSegments: [false, true, true, false, true, true, true, false, true, true],
+      segments: [1, 0, 0.5, 1, 0.25, 0.75, 0, 1, 0.4, 0.99],
     };
 
     ui = renderUI(
@@ -241,8 +240,50 @@ describe("Downloads segmented multi-part bar", () => {
     const statsRow = lineWith(ui, "10/10p");
     expect(statsRow).toContain("50%");
     expect(statsRow).toContain("2st");
-    // Multi-segment charging renders distinct filled/partial/empty regions rather than solid left-to-right.
-    expect(statsRow).toMatch(/[█▓▒].*░.*[█▓▒]/);
+    // Original █ and ░ glyphs only — no ▓/▒ noise, and still shows empty slots until segments reach 100%.
+    expect(statsRow).not.toMatch(/[▓▒]/);
+    expect(statsRow).toMatch(/█+░+█+/);
     expect(lineWith(ui, "ubuntu-24.04-desktop.iso")).toContain("HTTP");
+
+    // Never looks 100% full when any segment is still < 1.0.
+    ui.unmount();
+    const almostDone: QueueItem = {
+      ...httpFetch,
+      progress: 95,
+      segments: Array(10).fill(0.95),
+    };
+    ui = renderUI(
+      <StoreContext.Provider
+        value={makeTestStore({
+          queue: fakeQueue([], []),
+          section: "downloads",
+          liveFetches: [almostDone],
+        })}
+      >
+        <Downloads />
+      </StoreContext.Provider>,
+    );
+    await vi.waitFor(() => expect(lineWith(ui!, "95%")).toContain("░"));
+
+    // Only solid █ across all segments once every segment reaches 100%.
+    ui.unmount();
+    const completed: QueueItem = {
+      ...httpFetch,
+      progress: 100,
+      segments: Array(10).fill(1),
+    };
+    ui = renderUI(
+      <StoreContext.Provider
+        value={makeTestStore({
+          queue: fakeQueue([], []),
+          section: "downloads",
+          liveFetches: [completed],
+        })}
+      >
+        <Downloads />
+      </StoreContext.Provider>,
+    );
+    await vi.waitFor(() => expect(lineWith(ui!, "100%")).toContain("█"));
+    expect(lineWith(ui, "100%")).not.toContain("░");
   });
 });

@@ -42,9 +42,10 @@ declare module "webtorrent" {
     path: string;
     files: TorrentFile[];
     wires: Wire[];
-    pieces?: ReadonlyArray<unknown>;
+    pieces?: ReadonlyArray<{ length?: number; missing?: number } | null>;
     bitfield?: { get(index: number): boolean };
-    _reservations?: ReadonlyArray<unknown[] | null>;
+    pieceLength?: number;
+    lastPieceLength?: number;
     // BEP 27: true once the metadata, or the option below, says so.
     private?: boolean;
     pause(): void;

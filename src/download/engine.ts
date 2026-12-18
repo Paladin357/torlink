@@ -14,7 +14,7 @@ import {
 } from "./network";
 import { cleanText, truncate } from "../util/format";
 
-export const DEFAULT_SEGMENT_BUCKETS = 28;
+export const DEFAULT_SEGMENT_BUCKETS = 10;
 
 export interface TorrentProgress {
   progress: number;
@@ -32,9 +32,10 @@ export interface TorrentProgress {
 
 export function sampleTorrentSegments(
   t: {
-    pieces?: ReadonlyArray<unknown>;
+    pieces?: ReadonlyArray<{ length?: number; missing?: number } | null>;
     bitfield?: { get(index: number): boolean };
-    _reservations?: ReadonlyArray<unknown[] | null>;
+    pieceLength?: number;
+    lastPieceLength?: number;
   },
   buckets: number = DEFAULT_SEGMENT_BUCKETS,
 ): { segments: number[]; activeSegments: boolean[] } | undefined {
@@ -43,23 +44,39 @@ export function sampleTorrentSegments(
   const count = Math.min(Math.max(1, buckets), n);
   const segments: number[] = new Array<number>(count);
   const activeSegments: boolean[] = new Array<boolean>(count);
-  const res = t._reservations;
+  const defaultLen = typeof t.pieceLength === "number" && t.pieceLength > 0 ? t.pieceLength : 1;
+  const tailLen =
+    typeof t.lastPieceLength === "number" && t.lastPieceLength > 0 ? t.lastPieceLength : defaultLen;
 
   for (let b = 0; b < count; b++) {
     const lo = Math.floor((b * n) / count);
     const hi = Math.floor(((b + 1) * n) / count);
-    let done = 0;
-    let active = false;
-    const span = Math.max(1, hi - lo);
+    let totalBytes = 0;
+    let doneBytes = 0;
+    let hasPartial = false;
+
     for (let p = lo; p < hi; p++) {
+      const pieceLen = p === n - 1 ? tailLen : defaultLen;
+      totalBytes += pieceLen;
       if (t.bitfield.get(p)) {
-        done++;
-      } else if (res && Array.isArray(res[p]) && res[p]!.length > 0) {
-        active = true;
+        doneBytes += pieceLen;
+      } else {
+        const piece = t.pieces![p];
+        if (
+          piece &&
+          typeof piece.length === "number" &&
+          typeof piece.missing === "number" &&
+          piece.length > 0
+        ) {
+          const partial = Math.max(0, Math.min(pieceLen, piece.length - piece.missing));
+          doneBytes += partial;
+          if (partial > 0) hasPartial = true;
+        }
       }
     }
-    segments[b] = done / span;
-    activeSegments[b] = active;
+    const ratio = totalBytes > 0 ? Math.max(0, Math.min(1, doneBytes / totalBytes)) : 0;
+    segments[b] = ratio;
+    activeSegments[b] = hasPartial && ratio < 1;
   }
   return { segments, activeSegments };
 }

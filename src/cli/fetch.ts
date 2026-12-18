@@ -16,15 +16,14 @@ function log(message: string): void {
 }
 
 const ACCENT_ANSI = "\x1b[38;2;167;139;250m";
-const BRIGHT_ANSI = "\x1b[38;2;216;180;254m";
 const DIM_ANSI = "\x1b[38;2;107;101;119m";
 const RESET_ANSI = "\x1b[0m";
 
 export function formatSegmentBar(
   segments: readonly number[],
-  active: readonly boolean[] | undefined,
+  _active: readonly boolean[] | undefined,
   colorize: boolean,
-  maxWidth: number = 24,
+  maxWidth: number = 30,
 ): string {
   if (segments.length === 0) return "";
   const count = segments.length;
@@ -42,16 +41,15 @@ export function formatSegmentBar(
       const colEnd = Math.floor(((s + 1) * cells) / count) - 1;
       const span = Math.max(1, colEnd - colStart + 1);
       const fill = Math.max(0, Math.min(1, segments[s] ?? 0));
-      const local = fill * span;
-      const isCharging = Boolean(active?.[s]) && fill < 1;
-      const headCell = Math.min(span - 1, Math.floor(local));
+      let cellsToFill = 0;
+      if (fill >= 0.999) {
+        cellsToFill = span;
+      } else if (fill >= 0.02) {
+        cellsToFill =
+          span === 1 ? 0 : Math.min(span - 1, Math.max(1, Math.floor(fill * span)));
+      }
       for (let j = 0; j < span; j++) {
-        const cellFill = Math.max(0, Math.min(1, local - j));
-        if (cellFill >= 0.99) out += paint("█", ACCENT_ANSI);
-        else if (cellFill >= 0.66) out += paint("▓", BRIGHT_ANSI);
-        else if (cellFill >= 0.33) out += paint("▒", BRIGHT_ANSI);
-        else if (cellFill > 0 || (isCharging && j === headCell)) out += paint("░", BRIGHT_ANSI);
-        else out += paint("░", DIM_ANSI);
+        out += j < cellsToFill ? paint("█", ACCENT_ANSI) : paint("░", DIM_ANSI);
       }
     }
   } else {
@@ -59,17 +57,11 @@ export function formatSegmentBar(
       const lo = Math.floor((i * count) / cells);
       const hi = Math.max(lo + 1, Math.floor(((i + 1) * count) / cells));
       let sum = 0;
-      let isCharging = false;
       for (let s = lo; s < hi; s++) {
         sum += Math.max(0, Math.min(1, segments[s] ?? 0));
-        if (active?.[s]) isCharging = true;
       }
       const avg = sum / (hi - lo);
-      if (avg >= 0.99) out += paint("█", ACCENT_ANSI);
-      else if (avg >= 0.66) out += paint("▓", BRIGHT_ANSI);
-      else if (avg >= 0.33) out += paint("▒", BRIGHT_ANSI);
-      else if (avg > 0 || isCharging) out += paint("░", BRIGHT_ANSI);
-      else out += paint("░", DIM_ANSI);
+      out += avg >= 0.5 ? paint("█", ACCENT_ANSI) : paint("░", DIM_ANSI);
     }
   }
   return out;
@@ -108,7 +100,7 @@ export async function runFetch(url: string, options: FetchOptions = {}): Promise
         const done = p.total !== null && p.downloaded >= p.total;
         if (!done && now - lastPrintAt < (isTty ? 200 : 1500)) return;
         lastPrintAt = now;
-        const bar = formatSegmentBar(p.segments, p.activeSegments, isTty, 20);
+        const bar = formatSegmentBar(p.segments, p.activeSegments, isTty, 30);
         const pct = p.total ? `${Math.min(100, Math.round((p.downloaded / p.total) * 100))}%` : "?";
         const size = p.total
           ? `${formatBytesCompact(p.downloaded)} / ${formatBytesCompact(p.total)}`

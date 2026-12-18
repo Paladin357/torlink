@@ -524,7 +524,7 @@ export async function fetchMultipart(opts: MultipartOptions): Promise<MultipartR
     }
     if (shouldPersistLive) {
       lastLiveWriteAt = now;
-      const pct = Math.min(100, Math.round((committedBytes / total) * 100));
+      const pct = committedBytes >= total ? 100 : Math.min(99, Math.floor((committedBytes / total) * 100));
       liveChain = liveChain
         .then(() =>
           writeLiveFetchState(

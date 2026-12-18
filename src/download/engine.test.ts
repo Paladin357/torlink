@@ -135,35 +135,38 @@ describe("TorrentEngine macOS port-5350 fix (#22)", () => {
     engine.destroy();
   });
 
-  it("samples non-sequential piece bitfield and active reservations into segment buckets", async () => {
+  it("samples verified and in-progress piece bytes into 10 segment buckets", async () => {
     const { TorrentEngine, sampleTorrentSegments } = await import("./engine");
     const done = new Set([0, 3, 5, 7]);
     const fakeTorrent = Object.assign(new EventEmitter(), {
-      pieces: new Array(8).fill({}),
+      pieces: Array.from({ length: 8 }, (_, i) =>
+        done.has(i) ? null : i === 1 ? { length: 100, missing: 50 } : { length: 100, missing: 100 },
+      ),
       bitfield: { get: (i: number) => done.has(i) },
-      _reservations: [null, ["peerA"], null, null, null, null, ["peerB"], null],
-      progress: 0.5,
-      downloaded: 400,
+      pieceLength: 100,
+      lastPieceLength: 100,
+      progress: 0.5625,
+      downloaded: 450,
       length: 800,
       downloadSpeed: 100,
       uploadSpeed: 0,
       uploaded: 0,
       numPeers: 2,
-      timeRemaining: 4000,
+      timeRemaining: 3500,
       name: "Segmented",
     });
 
     expect(sampleTorrentSegments(fakeTorrent, 4)).toEqual({
-      segments: [0.5, 0.5, 0.5, 0.5],
-      activeSegments: [true, false, false, true],
+      segments: [0.75, 0.5, 0.5, 0.5],
+      activeSegments: [true, false, false, false],
     });
 
     const engine = new TorrentEngine();
     (engine as unknown as { torrents: Map<string, unknown> }).torrents.set("seg-id", fakeTorrent);
     const stats = engine.stats("seg-id");
     expect(stats?.segments).toHaveLength(8);
-    expect(stats?.segments).toEqual([1, 0, 0, 1, 0, 1, 0, 1]);
-    expect(stats?.activeSegments).toEqual([false, true, false, false, false, false, true, false]);
+    expect(stats?.segments).toEqual([1, 0.5, 0, 1, 0, 1, 0, 1]);
+    expect(stats?.activeSegments).toEqual([false, true, false, false, false, false, false, false]);
     engine.destroy();
   });
 });

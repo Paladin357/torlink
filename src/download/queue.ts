@@ -456,7 +456,7 @@ export class DownloadQueue extends EventEmitter {
       if (it.status !== "downloading") continue;
       const s = this.engine.stats(it.id);
       if (!s) continue;
-      it.progress = Math.min(100, Math.round(s.progress * 100));
+      it.progress = s.progress >= 1 ? 100 : Math.min(99, Math.floor(s.progress * 100));
       it.downloadedBytes = s.downloaded;
       if (s.total) it.totalBytes = s.total;
       it.speed = s.speed;
