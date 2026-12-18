@@ -48,6 +48,7 @@ export function spawnDaemon(name: string, argv: string[], cwd: string): number {
   const child = spawn(process.execPath, argv, {
     cwd,
     detached: true,
+    windowsHide: true,
     stdio: ["ignore", out, out],
     env: { ...process.env, [MARKER]: "1" },
   });
@@ -70,8 +71,12 @@ export function daemonize(name: string): void {
   const logPath = logPathFor(name);
   const pidPath = pidPathFor(name);
 
+  const stopHint =
+    process.platform === "win32"
+      ? `taskkill /PID ${pid} /F`
+      : `kill ${pid}   (or: kill $(cat ${pidPath}))`;
   console.log(`torlink ${name} daemon started (pid ${pid}).`);
   console.log(`  logs: ${logPath}`);
-  console.log(`  stop: kill ${pid}   (or: kill $(cat ${pidPath}))`);
+  console.log(`  stop: ${stopHint}`);
   process.exit(0);
 }

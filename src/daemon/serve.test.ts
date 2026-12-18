@@ -173,6 +173,24 @@ describe("handleApi", () => {
     expect(res.status).toBe(404);
   });
 
+  it("triggers shutdown on authorized loopback POST /shutdown", async () => {
+    const onShutdown = vi.fn();
+    const res = await handleApi(runtime, "tok", "POST", "/shutdown", "Bearer tok", "", onShutdown);
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ ok: true });
+    expect(onShutdown).toHaveBeenCalledTimes(1);
+  });
+
+  it("401s POST /shutdown without a valid token and 403s non-loopback shutdown", async () => {
+    const onShutdown = vi.fn();
+    const unauth = await handleApi(runtime, "tok", "POST", "/shutdown", undefined, "", onShutdown);
+    expect(unauth.status).toBe(401);
+    expect(onShutdown).not.toHaveBeenCalled();
+
+    const remote = await handleApi(runtime, null, "POST", "/shutdown", undefined, "");
+    expect(remote.status).toBe(403);
+  });
+
   it("400s POST /control with a malformed body", async () => {
     const res = await handleApi(runtime, null, "POST", "/control", undefined, `{"id":"x"}`);
     expect(res.status).toBe(400);

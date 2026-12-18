@@ -258,8 +258,15 @@ describe("TorrentEngine fixed ports (#164)", () => {
     expect(constructorCalls[0]).toMatchObject({ maxConns: 240 });
     expect(addSpy).toHaveBeenCalledWith(
       MAGNET,
-      expect.objectContaining({ strategy: "rarest", storeCacheSlots: 64, maxWebConns: 8 }),
+      expect.objectContaining({ strategy: "rarest", storeCacheSlots: 64, maxWebConns: 10 }),
     );
+    const engineCustom = new TorrentEngine({ maxWebConns: 16 });
+    engineCustom.add("test-id-2", MAGNET, "/downloads", {});
+    expect(addSpy).toHaveBeenLastCalledWith(
+      MAGNET,
+      expect.objectContaining({ maxWebConns: 16 }),
+    );
+    engineCustom.destroy();
     addSpy.mockRestore();
     engine.destroy();
   });
@@ -471,14 +478,14 @@ describe("TorrentEngine private torrents", () => {
         path: "/downloads",
         strategy: "rarest",
         storeCacheSlots: 64,
-        maxWebConns: 8,
+        maxWebConns: 10,
         announce: ["udp://t.example:1/announce"],
       },
       {
         path: "/downloads",
         strategy: "rarest",
         storeCacheSlots: 64,
-        maxWebConns: 8,
+        maxWebConns: 10,
         private: true,
       },
     ]);
@@ -509,7 +516,7 @@ describe("TorrentEngine private torrents", () => {
         path: "/downloads",
         strategy: "rarest",
         storeCacheSlots: 64,
-        maxWebConns: 8,
+        maxWebConns: 10,
         private: true,
       },
     ]);

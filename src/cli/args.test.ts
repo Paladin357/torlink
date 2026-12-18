@@ -370,4 +370,38 @@ describe("language & performance flags", () => {
     expect(parseCliArgs(["--max-downloads", "-1"]).kind).toBe("invalid");
     expect(parseCliArgs(["--max-conns", "0"]).kind).toBe("invalid");
   });
+
+  it("parses torlnk fetch and bare http/https URLs", () => {
+    expect(parseCliArgs(["fetch", "https://example.com/archive.tar.gz"])).toEqual({
+      kind: "fetch",
+      url: "https://example.com/archive.tar.gz",
+    });
+    expect(
+      parseCliArgs([
+        "fetch",
+        "https://example.com/file.iso",
+        "--parts",
+        "10",
+        "--to",
+        "/tmp/dl",
+        "-o",
+        "custom.iso",
+        "--daemon",
+      ]),
+    ).toEqual({
+      kind: "fetch",
+      url: "https://example.com/file.iso",
+      parts: 10,
+      downloadDir: "/tmp/dl",
+      output: "custom.iso",
+      daemon: true,
+    });
+    expect(parseCliArgs(["https://example.com/video.mp4"])).toEqual({
+      kind: "fetch",
+      url: "https://example.com/video.mp4",
+    });
+    expect(parseCliArgs(["fetch", "https://example.com/a.bin", "--parts", "0"]).kind).toBe("invalid");
+    expect(parseCliArgs(["fetch", "https://example.com/a.bin", "--max-conns", "50"]).kind).toBe("invalid");
+    expect(parseCliArgs(["fetch"]).kind).toBe("invalid");
+  });
 });

@@ -3,6 +3,7 @@ import { render } from "ink";
 import { parseCliArgs } from "./cli/args";
 import { HELP_TEXT, helpText } from "./cli/help";
 import { claim, type Handoff } from "./cli/handoff";
+import { handOffToServeDaemon } from "./cli/serveHandoff";
 import { resolveTorrentPath } from "./sources/torrentPath";
 import { applyIndexers } from "./config/indexers";
 import { daemonize } from "./daemon/daemonize";
@@ -57,7 +58,8 @@ containUnhandledRejections({
     cmd.kind === "watch" ||
     cmd.kind === "seed" ||
     cmd.kind === "serve" ||
-    cmd.kind === "files",
+    cmd.kind === "files" ||
+    cmd.kind === "fetch",
 });
 
 // Run/reattach the TUI inside a persistent tmux session (execs tmux, then exits).
@@ -134,6 +136,14 @@ if (cmd.kind === "update") {
     .then(({ runFiles }) => runFiles(options))
     .then(() => process.exit(0))
     .catch(failHeadless);
+} else if (cmd.kind === "fetch") {
+  if (cmd.daemon) daemonize("fetch");
+  void import("./cli/fetch")
+    .then(({ runFetch }) =>
+      runFetch(cmd.url, { parts: cmd.parts, to: cmd.downloadDir, output: cmd.output }),
+    )
+    .then(() => process.exit(0))
+    .catch(failHeadless);
 } else if (cmd.kind === "search") {
   // A bound search with its interface down would only report every source as
   // unreachable; say why instead.
@@ -171,6 +181,23 @@ const launch: Handoff | undefined = cmd.initialMagnet
   : cmd.initialTorrent
     ? { torrent: path.resolve(resolveTorrentPath(cmd.initialTorrent) ?? cmd.initialTorrent) }
     : undefined;
+const daemonHandoff = await handOffToServeDaemon(
+  cmd.initialMagnet || cmd.initialTorrent
+    ? { initialMagnet: cmd.initialMagnet, initialTorrent: cmd.initialTorrent }
+    : undefined,
+);
+if (daemonHandoff.kind === "added") {
+  console.log(daemonHandoff.message);
+  process.exit(0);
+}
+if (daemonHandoff.kind === "unauthorized") {
+  failHeadless(
+    new Error(
+      "torlink serve daemon is running with --token; set TORLINK_API_TOKEN or stop it first",
+    ),
+  );
+}
+
 const inbox = await claim(launch);
 if (inbox === "sent") {
   console.log("Sent to the running torlink.");

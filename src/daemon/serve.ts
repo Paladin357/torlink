@@ -299,6 +299,10 @@ export function parseNetworkPatch(bodyText: string): NetworkPatch | null {
 }
 
 // Pure request router — no node:http types, so it's trivially testable.
+function isLoopbackRemote(address: string | undefined): boolean {
+  return address === "127.0.0.1" || address === "::1" || address === "::ffff:127.0.0.1";
+}
+
 export async function handleApi(
   runtime: Runtime,
   token: string | null,
@@ -306,6 +310,7 @@ export async function handleApi(
   urlPath: string,
   authHeader: string | undefined,
   bodyText: string,
+  onShutdown?: () => void,
 ): Promise<ApiResponse> {
   if (method === "GET" && urlPath === "/health") {
     return { status: 200, body: { ok: true, version: VERSION } };
@@ -370,6 +375,14 @@ export async function handleApi(
     if (outcome === "not-found") return { status: 404, body: { error: "no such torrent" } };
     return { status: 200, body: { ok: true, id: req.id, action: req.action } };
   }
+  if (method === "POST" && urlPath === "/shutdown") {
+    if (!onShutdown) {
+      return { status: 403, body: { error: "shutdown restricted to loopback" } };
+    }
+    onShutdown();
+    return { status: 200, body: { ok: true } };
+  }
+
   return { status: 404, body: { error: "not found" } };
 }
 
@@ -430,6 +443,8 @@ export async function runServe(options: ServeOptions = {}): Promise<void> {
   // own limit (set over the API), and does nothing at all otherwise.
   startSeedReaper(runtime.queue, options.seedTimeMs ?? 0, { deleteFiles: options.deleteFiles, log });
 
+  let triggerShutdown: (() => void) | undefined;
+
   const server = http.createServer((req, res) => {
     void (async () => {
       const method = req.method ?? "GET";
@@ -454,7 +469,17 @@ export async function runServe(options: ServeOptions = {}): Promise<void> {
       const bodyText = body.text;
       let out: ApiResponse;
       try {
-        out = await handleApi(runtime, token, method, urlPath, req.headers.authorization, bodyText);
+        out = await handleApi(
+          runtime,
+          token,
+          method,
+          urlPath,
+          req.headers.authorization,
+          bodyText,
+          isLoopbackRemote(req.socket?.remoteAddress)
+            ? () => setImmediate(() => triggerShutdown?.())
+            : undefined,
+        );
       } catch {
         out = { status: 500, body: { error: "internal error" } };
       }
@@ -476,11 +501,18 @@ export async function runServe(options: ServeOptions = {}): Promise<void> {
   });
 
   await new Promise<void>((resolve) => {
+    let closed = false;
     const shutdown = (): void => {
+      if (closed) return;
+      closed = true;
+      process.off("SIGINT", shutdown);
+      process.off("SIGTERM", shutdown);
       server.close();
+      server.closeIdleConnections?.();
       runtime.queue.suspend();
       resolve();
     };
+    triggerShutdown = shutdown;
     process.on("SIGINT", shutdown);
     process.on("SIGTERM", shutdown);
   });

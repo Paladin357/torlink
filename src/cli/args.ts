@@ -60,6 +60,14 @@ export type CliCommand =
       daemon?: boolean;
     }
   | { kind: "files"; port?: number; host?: string; token?: string; dir?: string; daemon?: boolean }
+  | {
+      kind: "fetch";
+      url: string;
+      parts?: number;
+      downloadDir?: string;
+      output?: string;
+      daemon?: boolean;
+    }
   | { kind: "attach" }
   | { kind: "update"; force?: boolean }
   | {
@@ -395,8 +403,40 @@ function parseCommand(argv: string[]): CliCommand {
       daemon: bools.has("daemon"),
     };
   }
+  if (a === "fetch") {
+    const { bools, rest: r0 } = splitBooleans(args.slice(1));
+    if (bools.has("delete-files")) return { kind: "invalid", arg: "fetch (--delete-files)" };
+    const normalized = r0.map((x) => (x === "-o" ? "--output" : x));
+    const { flags, rest } = readFlags(normalized);
+    const unknownFlag = Object.keys(flags).find(
+      (f) => f !== "parts" && f !== "to" && f !== "dir" && f !== "output",
+    );
+    if (unknownFlag) return { kind: "invalid", arg: `fetch (unknown --${unknownFlag})` };
+    const danglingFlag = rest.find((arg) => arg.startsWith("-"));
+    if (danglingFlag) return { kind: "invalid", arg: `fetch (invalid ${danglingFlag})` };
+    const url = rest[0];
+    if (!url) return { kind: "invalid", arg: "fetch (missing URL)" };
+    if (!/^https?:\/\//i.test(url)) return { kind: "invalid", arg: `fetch (expected http/https URL, got '${url}')` };
+    let parts: number | undefined;
+    if (flags.parts !== undefined) {
+      const n = Number(flags.parts);
+      if (!Number.isInteger(n) || n < 1 || n > 32) {
+        return { kind: "invalid", arg: `fetch (invalid parts '${flags.parts}')` };
+      }
+      parts = n;
+    }
+    return {
+      kind: "fetch",
+      url,
+      ...(parts !== undefined ? { parts } : {}),
+      ...(flags.to ?? flags.dir ? { downloadDir: flags.to ?? flags.dir } : {}),
+      ...(flags.output !== undefined ? { output: flags.output } : {}),
+      ...(bools.has("daemon") ? { daemon: true } : {}),
+    };
+  }
   if (/^magnet:\?/i.test(a)) return { kind: "run", initialMagnet: a };
   if (isInfoHash(a)) return { kind: "run", initialMagnet: a };
   if (/\.torrent$/i.test(a)) return { kind: "run", initialTorrent: a };
+  if (/^https?:\/\//i.test(a)) return { kind: "fetch", url: a };
   return { kind: "invalid", arg: a };
 }

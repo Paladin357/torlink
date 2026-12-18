@@ -7,6 +7,8 @@ export type PieceStrategy = "rarest" | "sequential";
 
 export const DEFAULT_MAX_DOWNLOADS = 0; // 0 = unlimited simultaneous downloads
 export const DEFAULT_MAX_CONNS = 150;
+export const DEFAULT_MAX_WEB_CONNS = 10;
+export const DEFAULT_HTTP_PARTS = 10;
 export const DEFAULT_STRATEGY: PieceStrategy = "rarest";
 
 export interface Config {
@@ -20,6 +22,8 @@ export interface Config {
   seasonal?: false;
   maxDownloads?: number;
   maxConns?: number;
+  maxWebConns?: number;
+  httpParts?: number;
   strategy?: PieceStrategy;
 }
 
@@ -63,6 +67,22 @@ export async function loadConfig(): Promise<Config> {
     }
     if (parsed.strategy === "sequential" || parsed.strategy === "rarest") {
       cfg.strategy = parsed.strategy;
+    }
+    if (
+      typeof parsed.maxWebConns === "number" &&
+      Number.isInteger(parsed.maxWebConns) &&
+      parsed.maxWebConns >= 1 &&
+      parsed.maxWebConns <= 32
+    ) {
+      cfg.maxWebConns = parsed.maxWebConns;
+    }
+    if (
+      typeof parsed.httpParts === "number" &&
+      Number.isInteger(parsed.httpParts) &&
+      parsed.httpParts >= 1 &&
+      parsed.httpParts <= 32
+    ) {
+      cfg.httpParts = parsed.httpParts;
     }
     const corners: unknown = parsed.corners;
     if (typeof corners === "string" && corners.trim().toLowerCase() === "square") {

@@ -110,6 +110,7 @@ export class DownloadQueue extends EventEmitter {
   constructor(opts?: {
     maxDownloads?: number;
     maxConns?: number;
+    maxWebConns?: number;
     strategy?: PieceStrategy;
     playlist?: boolean;
   }) {
@@ -123,6 +124,7 @@ export class DownloadQueue extends EventEmitter {
     // reports so from inside this call, and that report touches the maps.
     this.engine = new TorrentEngine({
       maxConns: opts?.maxConns,
+      maxWebConns: opts?.maxWebConns,
       strategy: opts?.strategy,
       onNetwork: (status) => this.networkChanged(status),
     });

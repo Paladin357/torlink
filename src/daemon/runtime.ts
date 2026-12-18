@@ -46,6 +46,7 @@ export async function startRuntime(overrideDir?: string, options: { playlist?: b
     maxDownloads:
       process.env.TORLINK_MAX_DOWNLOADS !== undefined ? undefined : cfg.maxDownloads,
     maxConns: process.env.TORLINK_MAX_CONNS !== undefined ? undefined : cfg.maxConns,
+    maxWebConns: process.env.TORLINK_MAX_WEB_CONNS !== undefined ? undefined : cfg.maxWebConns,
     strategy: process.env.TORLINK_STRATEGY !== undefined ? undefined : cfg.strategy,
   });
   queue.setTrackers(cfg.trackers);

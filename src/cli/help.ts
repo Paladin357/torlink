@@ -11,6 +11,7 @@ usage
   torlnk                   open the search TUI
   torlnk "magnet:?xt=..."  start a download on launch (quote the link)
   torlnk <file>.torrent    open a .torrent file on launch
+  torlnk fetch <url>       10-part parallel HTTP download
   torlnk search <query>    print search results as JSON
   torlnk seed <path>       share files you already have
   torlnk watch <dir>       download torrents dropped into <dir>
@@ -23,24 +24,22 @@ usage
 in the TUI
   keys                     type to search, enter to run, v for VOSTFR/VF/FR,
                            a to select/start all, d to download, ? for the rest
-  already open             a magnet or .torrent passed to torlnk is added to
-                           that window
+  already open             a magnet or .torrent goes to that window
 
 flags
   --category <name>        search: games, movies, tv or anime
   --lang <mode>            search: vostfr, vf, fr; also --vostfr or --vf
   --timeout <dur>          search: cap the whole search (default 45s)
-  --to <dir>               watch, serve: where files land
-  --seed-time <dur>        seed, watch, serve: stop seeding a torrent that long
-                           after it finishes (1h, 30m, 90s, 2d)
+  --to <dir>               watch, serve, fetch: where files land
+  --parts <n>              fetch: parallel HTTP chunks (default 10)
+  --seed-time <dur>        seed, watch, serve: stop seeding after 1h/30m/90s/2d
   --delete-files           with --seed-time: delete the files too
-  --daemon                 seed, watch, serve, files: run in the background
+  --daemon                 seed, watch, serve, files, fetch: background run
   --port <n>               serve, files: default 9161, 9160
   --host <addr>            serve, files: default 127.0.0.1
   --token <secret>         serve, files: needed for a public --host
   --dir <dir>              files: folder to serve
-  --no-playlist            TUI, watch, serve: no playlist.m3u for finished
-                           downloads (or TORLINK_NO_PLAYLIST=1)
+  --no-playlist            no playlist.m3u (or TORLINK_NO_PLAYLIST=1)
   --max-downloads <n>      TUI, watch, serve: simultaneous downloads (0 = all)
   --max-conns <n>          TUI, seed, watch, serve: peers per torrent (150)
   --interface <name|ip>    bind every connection to one interface (a VPN)
@@ -49,7 +48,7 @@ flags
   --force                  update: even when already current
 
 more
-  torlnk help <command>    search, seed, watch, serve or files in detail
+  torlnk help <command>    search, seed, watch, serve, files or fetch
   torlnk help network      binding to a VPN or interface
   torlnk help config       your own indexers, square corners, seasonal splash
 `;
@@ -236,6 +235,23 @@ indexers
                            prints why an entry was left out, and gives a row
                            added through its .torrent file a "link" where the
                            magnet would be
+`,
+  fetch: `torlnk fetch <url>
+
+download
+  10 parts                 splits the file into parallel HTTP Range chunks and
+                           writes each chunk directly to <file>.torlink.part
+  resume                   interrupted runs resume finished chunks using
+                           <file>.torlink.part.json unless --output changes
+  fallback                 servers without Range support fall back cleanly to 1
+                           stream
+
+flags
+  --parts <n>              parallel HTTP chunks (1..32, default 10, or
+                           TORLINK_PARTS)
+  --to <dir>               where the file lands (default config downloadDir)
+  -o, --output <name>      override output filename
+${DAEMON}
 `,
 };
 
