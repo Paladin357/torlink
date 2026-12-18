@@ -203,4 +203,223 @@ describe("multipart HTTP downloader (10-part concurrent segments)", () => {
       server.close();
     }
   });
+
+  it("dynamically steals remaining tail bytes when one connection lags behind", async () => {
+    const payload = Buffer.alloc(3 * 1024 * 1024, 0);
+    for (let i = 0; i < payload.length; i++) payload[i] = (i * 17 + 5) & 0xff;
+    const expectedHash = sha256(payload);
+
+    const reqCount = { n: 0 };
+    const server = http.createServer((req, res) => {
+      if (req.method === "HEAD") {
+        res.writeHead(200, {
+          "Content-Length": String(payload.length),
+          "Accept-Ranges": "bytes",
+          ETag: '"steal-1"',
+          "Last-Modified": "Fri, 18 Dec 2026 12:00:00 GMT",
+        });
+        res.end();
+        return;
+      }
+      const m = /^bytes=(\d+)-(\d+)$/.exec(req.headers.range ?? "");
+      if (!m) {
+        res.writeHead(200, { "Content-Length": String(payload.length) });
+        res.end(payload);
+        return;
+      }
+      const start = Number(m[1]);
+      const end = Number(m[2]);
+      res.writeHead(206, {
+        "Content-Range": `bytes ${start}-${end}/${payload.length}`,
+        "Content-Length": String(end - start + 1),
+        "Accept-Ranges": "bytes",
+        ETag: '"steal-1"',
+        "Last-Modified": "Fri, 18 Dec 2026 12:00:00 GMT",
+      });
+
+      const isSlowLead = reqCount.n++ === 0;
+      if (!isSlowLead) {
+        res.end(payload.subarray(start, end + 1));
+        return;
+      }
+
+      // First segment streams slowly in tiny slices so fast finished workers halve/steal its tail.
+      let pos = start;
+      const timer = setInterval(() => {
+        if (res.destroyed || res.writableEnded || pos > end) {
+          clearInterval(timer);
+          if (!res.writableEnded) res.end();
+          return;
+        }
+        const sliceEnd = Math.min(end, pos + 16 * 1024 - 1);
+        res.write(payload.subarray(pos, sliceEnd + 1));
+        pos = sliceEnd + 1;
+      }, 20);
+      req.on("close", () => clearInterval(timer));
+    });
+
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const addr = server.address() as { port: number };
+    const destDir = await makeTempDir();
+
+    try {
+      const result = await fetchMultipart({
+        url: `http://127.0.0.1:${addr.port}/straggler.bin`,
+        destDir,
+        parts: 4,
+        minStealBytes: 64 * 1024,
+      });
+
+      expect(result.steals).toBeGreaterThanOrEqual(1);
+      expect(result.bytes).toBe(payload.length);
+      expect(sha256(await fs.readFile(result.filePath))).toBe(expectedHash);
+    } finally {
+      server.close();
+    }
+  });
+
+  it("resumes interval checkpoints with a higher --parts count and invalidates mismatched Last-Modified", async () => {
+    const payload = Buffer.alloc(3 * 1024 * 1024, 0);
+    for (let i = 0; i < payload.length; i++) payload[i] = (i * 23 + 1) & 0xff;
+    const expectedHash = sha256(payload);
+
+    let lastModified = "Fri, 18 Dec 2026 10:00:00 GMT";
+    let fetchedTotalBytes = 0;
+
+    const server = http.createServer((req, res) => {
+      if (req.method === "HEAD") {
+        res.writeHead(200, {
+          "Content-Length": String(payload.length),
+          "Accept-Ranges": "bytes",
+          ETag: '"v2-etag"',
+          "Last-Modified": lastModified,
+        });
+        res.end();
+        return;
+      }
+      const m = /^bytes=(\d+)-(\d+)$/.exec(req.headers.range ?? "");
+      const start = Number(m![1]);
+      const end = Number(m![2]);
+      fetchedTotalBytes += end - start + 1;
+      res.writeHead(206, {
+        "Content-Range": `bytes ${start}-${end}/${payload.length}`,
+        "Content-Length": String(end - start + 1),
+        "Last-Modified": lastModified,
+      });
+      res.end(payload.subarray(start, end + 1));
+    });
+
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const addr = server.address() as { port: number };
+    const destDir = await makeTempDir();
+    const partPath = path.join(destDir, "replan.bin.torlink.part");
+    const metaPath = path.join(destDir, "replan.bin.torlink.part.json");
+
+    // Simulate a prior 2-part run that already committed the middle third of the file.
+    const partial = Buffer.alloc(payload.length, 0);
+    payload.subarray(1024 * 1024, 2 * 1024 * 1024).copy(partial, 1024 * 1024);
+    await fs.writeFile(partPath, partial);
+    await fs.writeFile(
+      metaPath,
+      JSON.stringify({
+        version: 2,
+        url: `http://127.0.0.1:${addr.port}/replan.bin`,
+        total: payload.length,
+        etag: '"v2-etag"',
+        lastModified,
+        remaining: [
+          { start: 0, end: 1024 * 1024 - 1 },
+          { start: 2 * 1024 * 1024, end: 3 * 1024 * 1024 - 1 },
+        ],
+      }),
+    );
+
+    try {
+      const resumed = await fetchMultipart({
+        url: `http://127.0.0.1:${addr.port}/replan.bin`,
+        destDir,
+        parts: 10,
+      });
+      expect(resumed.resumed).toBe(true);
+      expect(fetchedTotalBytes).toBe(2 * 1024 * 1024);
+      expect(sha256(await fs.readFile(resumed.filePath))).toBe(expectedHash);
+
+      // Next, seed stale checkpoint with an older Last-Modified and confirm full re-fetch.
+      fetchedTotalBytes = 0;
+      await fs.rm(resumed.filePath, { force: true });
+      await fs.writeFile(partPath, Buffer.alloc(payload.length, 99));
+      await fs.writeFile(
+        metaPath,
+        JSON.stringify({
+          version: 2,
+          url: `http://127.0.0.1:${addr.port}/replan.bin`,
+          total: payload.length,
+          etag: '"v2-etag"',
+          lastModified: "Thu, 17 Dec 2026 09:00:00 GMT",
+          remaining: [{ start: payload.length - 1024, end: payload.length - 1 }],
+        }),
+      );
+      lastModified = "Fri, 18 Dec 2026 12:30:00 GMT";
+      const fresh = await fetchMultipart({
+        url: `http://127.0.0.1:${addr.port}/replan.bin`,
+        destDir,
+        parts: 10,
+      });
+      expect(fresh.resumed).toBe(false);
+      expect(fetchedTotalBytes).toBe(payload.length);
+      expect(sha256(await fs.readFile(fresh.filePath))).toBe(expectedHash);
+    } finally {
+      server.close();
+    }
+  });
+
+  it("adapts concurrency downward on HTTP 429 rate limits and still completes cleanly", async () => {
+    const payload = Buffer.alloc(2 * 1024 * 1024, 0);
+    for (let i = 0; i < payload.length; i++) payload[i] = (i * 13 + 9) & 0xff;
+    const expectedHash = sha256(payload);
+
+    let inFlight = 0;
+    let saw429 = false;
+    const server = http.createServer((req, res) => {
+      if (req.method === "HEAD") {
+        res.writeHead(200, { "Content-Length": String(payload.length), "Accept-Ranges": "bytes" });
+        res.end();
+        return;
+      }
+      const m = /^bytes=(\d+)-(\d+)$/.exec(req.headers.range ?? "");
+      const start = Number(m![1]);
+      const end = Number(m![2]);
+      if (inFlight >= 2) {
+        saw429 = true;
+        res.writeHead(429, { "Retry-After": "0" });
+        res.end();
+        return;
+      }
+      inFlight++;
+      setTimeout(() => {
+        inFlight--;
+        res.writeHead(206, {
+          "Content-Range": `bytes ${start}-${end}/${payload.length}`,
+          "Content-Length": String(end - start + 1),
+        });
+        res.end(payload.subarray(start, end + 1));
+      }, 15);
+    });
+
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const addr = server.address() as { port: number };
+    const destDir = await makeTempDir();
+
+    try {
+      const result = await fetchMultipart({
+        url: `http://127.0.0.1:${addr.port}/limited.bin`,
+        destDir,
+        parts: 8,
+      });
+      expect(saw429).toBe(true);
+      expect(sha256(await fs.readFile(result.filePath))).toBe(expectedHash);
+    } finally {
+      server.close();
+    }
+  });
 });

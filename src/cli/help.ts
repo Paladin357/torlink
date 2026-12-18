@@ -239,10 +239,12 @@ indexers
   fetch: `torlnk fetch <url>
 
 download
-  10 parts                 splits the file into parallel HTTP Range chunks and
-                           writes each chunk directly to <file>.torlink.part
-  resume                   interrupted runs resume finished chunks using
-                           <file>.torlink.part.json unless --output changes
+  10 parts                 splits the file across parallel HTTP Range streams,
+                           stealing slow tails dynamically in half onto sparse
+                           <file>.torlink.part storage
+  resume                   checks ETag + Last-Modified and resumes remaining
+                           byte intervals from <file>.torlink.part.json (even
+                           if --parts changes)
   fallback                 servers without Range support fall back cleanly to 1
                            stream
 

@@ -52,7 +52,9 @@ export async function runFetch(url: string, options: FetchOptions = {}): Promise
         const size = p.total
           ? `${formatBytesCompact(p.downloaded)} / ${formatBytesCompact(p.total)}`
           : formatBytesCompact(p.downloaded);
-        const line = `${pct}  ${size}  ${formatBytesCompact(p.speedBps)}/s  (${p.activeParts}/${p.parts} parts)`;
+        const etaNote = p.etaSec !== null ? `  ETA ${Math.ceil(p.etaSec)}s` : "";
+        const stealNote = p.steals > 0 ? `, ${p.steals} steal${p.steals === 1 ? "" : "s"}` : "";
+        const line = `${pct}  ${size}  ${formatBytesCompact(p.speedBps)}/s  (${p.activeParts}/${p.parts} parts${stealNote})${etaNote}`;
         if (isTty) {
           process.stdout.write(`\r${line.padEnd(72, " ")}`);
           activeLine = true;
@@ -67,8 +69,10 @@ export async function runFetch(url: string, options: FetchOptions = {}): Promise
     }
     const secs = (result.elapsedMs / 1000).toFixed(2);
     const resumeNote = result.resumed ? ", resumed" : "";
+    const stealNote =
+      result.steals > 0 ? `, ${result.steals} steal${result.steals === 1 ? "" : "s"}` : "";
     log(
-      `saved ${result.filePath} (${formatBytesCompact(result.bytes)}, ${result.partsUsed} part${result.partsUsed === 1 ? "" : "s"}, ${secs}s${resumeNote})`,
+      `saved ${result.filePath} (${formatBytesCompact(result.bytes)}, ${result.partsUsed} part${result.partsUsed === 1 ? "" : "s"}, ${secs}s${resumeNote}${stealNote})`,
     );
   } finally {
     if (activeLine) process.stdout.write("\n");
