@@ -6,6 +6,12 @@ import { pipeline } from "node:stream/promises";
 import { promisify } from "node:util";
 import { USER_AGENT } from "../util/net";
 import {
+  DEFAULT_FETCHES_DIR,
+  fetchIdFor,
+  removeLiveFetchState,
+  writeLiveFetchState,
+} from "./fetchState";
+import {
   DEFAULT_MIN_SPLIT_BYTES,
   DEFAULT_MIN_STEAL_BYTES,
   DEFAULT_STALL_MS,
@@ -34,6 +40,8 @@ export interface MultipartProgress {
   resumedBytes: number;
   steals: number;
   etaSec: number | null;
+  segments: number[];
+  activeSegments: boolean[];
 }
 
 export interface MultipartOptions {
@@ -44,6 +52,7 @@ export interface MultipartOptions {
   chunkBytes?: number;
   minStealBytes?: number;
   stallTimeoutMs?: number;
+  liveStateDir?: string;
   signal?: AbortSignal;
   onProgress?: (p: MultipartProgress) => void;
 }
@@ -315,6 +324,7 @@ async function downloadSingleStream(
     const elapsedSec = Math.max(0.05, (Date.now() - t0) / 1000);
     const speedBps = downloaded / elapsedSec;
     const etaSec = len && speedBps > 0 ? Math.max(0, (len - downloaded) / speedBps) : null;
+    const fill = len && len > 0 ? Math.min(1, downloaded / len) : 0;
     onProgress?.({
       downloaded,
       total: len,
@@ -324,6 +334,8 @@ async function downloadSingleStream(
       resumedBytes: 0,
       steals: 0,
       etaSec,
+      segments: [fill],
+      activeSegments: [fill < 1],
     });
   });
   await pipeline(src, out, { signal });
@@ -406,6 +418,9 @@ export async function fetchMultipart(opts: MultipartOptions): Promise<MultipartR
   }
 
   const active = new Map<number, RuntimeSegment>();
+  const visualSlots = splitIntervalsForParts([{ start: 0, end: total - 1 }], workers, 1);
+  const fetchId = fetchIdFor(finalPath);
+  const liveDir = opts.liveStateDir ?? DEFAULT_FETCHES_DIR;
   let nextSegId = 1;
   let committedBytes = resumedBytes;
   let sessionBytes = 0;
@@ -415,8 +430,43 @@ export async function fetchMultipart(opts: MultipartOptions): Promise<MultipartR
   let cooldownUntil = 0;
   let lastProgressEmitAt = 0;
   let lastDiskFlushAt = 0;
+  let lastLiveWriteAt = 0;
+  let liveChain = Promise.resolve();
   let metaChain = Promise.resolve();
   let abortedOrFailed = false;
+
+  const sampleSlots = (): { segments: number[]; activeSegments: boolean[] } => {
+    const remaining = currentRemaining();
+    const activeRanges: ByteInterval[] = [];
+    for (const seg of active.values()) {
+      if (seg.committedEnd <= seg.end) {
+        activeRanges.push({ start: seg.committedEnd, end: seg.end });
+      }
+    }
+    const segments: number[] = new Array<number>(visualSlots.length);
+    const activeSegments: boolean[] = new Array<boolean>(visualSlots.length);
+
+    for (let i = 0; i < visualSlots.length; i++) {
+      const slot = visualSlots[i]!;
+      const slotLen = Math.max(1, slot.end - slot.start + 1);
+      let remInSlot = 0;
+      for (const iv of remaining) {
+        const lo = Math.max(slot.start, iv.start);
+        const hi = Math.min(slot.end, iv.end);
+        if (hi >= lo) remInSlot += hi - lo + 1;
+      }
+      segments[i] = Math.max(0, Math.min(1, (slotLen - remInSlot) / slotLen));
+      let charging = false;
+      for (const iv of activeRanges) {
+        if (Math.min(slot.end, iv.end) >= Math.max(slot.start, iv.start)) {
+          charging = true;
+          break;
+        }
+      }
+      activeSegments[i] = charging && segments[i]! < 1;
+    }
+    return { segments, activeSegments };
+  };
 
   const currentRemaining = (): ByteInterval[] => {
     const list: ByteInterval[] = [...pending];
@@ -447,24 +497,61 @@ export async function fetchMultipart(opts: MultipartOptions): Promise<MultipartR
   };
 
   const emitProgress = (force = false): void => {
-    if (!opts.onProgress) return;
     const now = Date.now();
-    if (!force && now - lastProgressEmitAt < PROGRESS_INTERVAL_MS) return;
-    lastProgressEmitAt = now;
     const elapsedSec = Math.max(0.05, (now - t0) / 1000);
     const speedBps = sessionBytes / elapsedSec;
     const remainingBytes = Math.max(0, total - committedBytes);
     const etaSec = speedBps > 0 ? Math.max(0, remainingBytes / speedBps) : null;
-    opts.onProgress({
-      downloaded: committedBytes,
-      total,
-      speedBps,
-      activeParts: active.size,
-      parts: workers,
-      resumedBytes,
-      steals,
-      etaSec,
-    });
+    const shouldEmit = Boolean(opts.onProgress) && (force || now - lastProgressEmitAt >= PROGRESS_INTERVAL_MS);
+    const shouldPersistLive = force || now - lastLiveWriteAt >= 250;
+    if (!shouldEmit && !shouldPersistLive) return;
+
+    const { segments, activeSegments } = sampleSlots();
+    if (shouldEmit) {
+      lastProgressEmitAt = now;
+      opts.onProgress?.({
+        downloaded: committedBytes,
+        total,
+        speedBps,
+        activeParts: active.size,
+        parts: workers,
+        resumedBytes,
+        steals,
+        etaSec,
+        segments,
+        activeSegments,
+      });
+    }
+    if (shouldPersistLive) {
+      lastLiveWriteAt = now;
+      const pct = Math.min(100, Math.round((committedBytes / total) * 100));
+      liveChain = liveChain
+        .then(() =>
+          writeLiveFetchState(
+            {
+              id: fetchId,
+              name,
+              url: opts.url,
+              dir: opts.destDir,
+              pid: process.pid,
+              totalBytes: total,
+              downloadedBytes: committedBytes,
+              progress: pct,
+              speed: speedBps,
+              parts: workers,
+              activeParts: active.size,
+              steals,
+              eta: etaSec ?? undefined,
+              segments,
+              activeSegments,
+              addedAt: t0,
+              updatedAt: now,
+            },
+            liveDir,
+          ),
+        )
+        .catch(() => {});
+    }
   };
 
   const stallMs = opts.stallTimeoutMs ?? DEFAULT_STALL_MS;
@@ -655,6 +742,8 @@ export async function fetchMultipart(opts: MultipartOptions): Promise<MultipartR
   } finally {
     clearInterval(watchdog);
     await metaChain;
+    await liveChain;
+    await removeLiveFetchState(fetchId, liveDir);
     await handle.close();
   }
 

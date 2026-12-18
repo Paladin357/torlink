@@ -29,11 +29,11 @@ export const RAIL_WIDTH =
   GUTTER + Math.max(...NAV.map((n) => n.label.length + (BADGED(n.key) ? BADGE_W : 0)));
 
 export function Sidebar() {
-  const { section, setSection, region, setRegion, queue } = useStore();
+  const { section, setSection, region, setRegion, queue, liveFetches } = useStore();
   const focused = region === "sidebar";
   const idx = Math.max(0, NAV.findIndex((n) => n.key === section));
   useQueueItems(queue);
-  const active = queue.activeCount;
+  const active = queue.activeCount + (liveFetches?.length ?? 0);
   const seeding = queue.seedingCount;
 
   useInput(

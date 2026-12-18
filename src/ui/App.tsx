@@ -4,6 +4,8 @@ import { promises as fs } from "node:fs";
 import { loadConfig, saveConfig, type Config } from "../config/config";
 import { normalizeDownloadDir } from "../config/folder";
 import { DownloadQueue } from "../download/queue";
+import { readLiveFetchItems } from "../download/fetchState";
+import type { QueueItem } from "../download/types";
 import { keepTorrent, loadQueue, loadSeeds } from "../download/persist";
 import { loadHistory } from "../download/history";
 import { reconcileQueue } from "../download/reconcile";
@@ -115,6 +117,7 @@ export function App({
   const cols = size.cols;
 
   const [queue, setQueue] = useState<DownloadQueue | null>(null);
+  const [liveFetches, setLiveFetches] = useState<QueueItem[]>([]);
   const [config, setConfigState] = useState<Config | null>(null);
   const [view, setView] = useState<View>("splash");
   const [query, setQuery] = useState("");
@@ -568,6 +571,30 @@ export function App({
     });
   }, [inbox, queue, config, startDownload, startFromTorrentFile]);
 
+  useEffect(() => {
+    let cancelled = false;
+    let lastSig = "";
+    const poll = (): void => {
+      void readLiveFetchItems().then((items) => {
+        if (cancelled) return;
+        const sig = items
+          .map((it) => `${it.id}:${it.progress}:${it.downloadedBytes}:${it.steals ?? 0}:${(it.segments ?? []).join(",")}`)
+          .join("|");
+        if (sig !== lastSig) {
+          lastSig = sig;
+          setLiveFetches(items);
+        }
+      });
+    };
+    poll();
+    const timer = setInterval(poll, 350);
+    timer.unref?.();
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, []);
+
   // The splash shows no notice, so one set there (what config.json's indexers
   // had wrong) keeps until the list is up.
   useEffect(() => {
@@ -625,9 +652,11 @@ export function App({
       contentWidth,
       cols,
       rows,
+      liveFetches,
     };
   }, [
     queue,
+    liveFetches,
     config,
     view,
     query,

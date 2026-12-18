@@ -201,3 +201,48 @@ describe("Downloads page keys", () => {
     await vi.waitFor(() => expect(lineWith(u, "fedora workstation")).toContain("❯"));
   });
 });
+
+describe("Downloads segmented multi-part bar", () => {
+  it("renders segmented charging bars for multi-part torrents and live HTTP fetches", async () => {
+    const httpFetch: QueueItem = {
+      id: "http:abc123",
+      name: "ubuntu-24.04-desktop.iso",
+      magnet: "https://releases.ubuntu.com/24.04/ubuntu.iso",
+      dir: "C:/dl",
+      status: "downloading",
+      progress: 50,
+      totalBytes: 5_000_000_000,
+      downloadedBytes: 2_500_000_000,
+      speed: 24_000_000,
+      peers: 10,
+      parts: 10,
+      activeParts: 10,
+      steals: 2,
+      eta: 104,
+      isHttp: true,
+      addedAt: NOW_MS,
+      segments: [1, 0, 0.5, 1, 0.25, 0.75, 0, 1, 0.4, 0.1],
+      activeSegments: [false, true, true, false, true, true, true, false, true, true],
+    };
+
+    ui = renderUI(
+      <StoreContext.Provider
+        value={makeTestStore({
+          queue: fakeQueue([], []),
+          section: "downloads",
+          liveFetches: [httpFetch],
+        })}
+      >
+        <Downloads />
+      </StoreContext.Provider>,
+    );
+
+    await vi.waitFor(() => expect(ui!.frame()).toContain("ubuntu-24.04-desktop.iso"));
+    const statsRow = lineWith(ui, "10/10p");
+    expect(statsRow).toContain("50%");
+    expect(statsRow).toContain("2st");
+    // Multi-segment charging renders distinct filled/partial/empty regions rather than solid left-to-right.
+    expect(statsRow).toMatch(/[█▓▒].*░.*[█▓▒]/);
+    expect(lineWith(ui, "ubuntu-24.04-desktop.iso")).toContain("HTTP");
+  });
+});

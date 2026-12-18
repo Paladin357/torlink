@@ -48,4 +48,12 @@ export interface QueueItem {
   // What its tracker said when it last turned an announce down, gone once one
   // is accepted. Private torrents only, and never carried across a start.
   trackerError?: string;
+  // Runtime-only per-segment fill ratios (0..1) and active charging markers
+  // for rendering segmented charging bars in the UI. Never persisted to disk.
+  segments?: number[];
+  activeSegments?: boolean[];
+  parts?: number;
+  activeParts?: number;
+  steals?: number;
+  isHttp?: boolean;
 }

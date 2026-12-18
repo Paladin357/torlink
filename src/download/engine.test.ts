@@ -134,6 +134,38 @@ describe("TorrentEngine macOS port-5350 fix (#22)", () => {
     expect(result?.total).toBe(0);
     engine.destroy();
   });
+
+  it("samples non-sequential piece bitfield and active reservations into segment buckets", async () => {
+    const { TorrentEngine, sampleTorrentSegments } = await import("./engine");
+    const done = new Set([0, 3, 5, 7]);
+    const fakeTorrent = Object.assign(new EventEmitter(), {
+      pieces: new Array(8).fill({}),
+      bitfield: { get: (i: number) => done.has(i) },
+      _reservations: [null, ["peerA"], null, null, null, null, ["peerB"], null],
+      progress: 0.5,
+      downloaded: 400,
+      length: 800,
+      downloadSpeed: 100,
+      uploadSpeed: 0,
+      uploaded: 0,
+      numPeers: 2,
+      timeRemaining: 4000,
+      name: "Segmented",
+    });
+
+    expect(sampleTorrentSegments(fakeTorrent, 4)).toEqual({
+      segments: [0.5, 0.5, 0.5, 0.5],
+      activeSegments: [true, false, false, true],
+    });
+
+    const engine = new TorrentEngine();
+    (engine as unknown as { torrents: Map<string, unknown> }).torrents.set("seg-id", fakeTorrent);
+    const stats = engine.stats("seg-id");
+    expect(stats?.segments).toHaveLength(8);
+    expect(stats?.segments).toEqual([1, 0, 0, 1, 0, 1, 0, 1]);
+    expect(stats?.activeSegments).toEqual([false, true, false, false, false, false, true, false]);
+    engine.destroy();
+  });
 });
 
 describe("TorrentEngine.filePaths", () => {

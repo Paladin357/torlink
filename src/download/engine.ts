@@ -14,6 +14,8 @@ import {
 } from "./network";
 import { cleanText, truncate } from "../util/format";
 
+export const DEFAULT_SEGMENT_BUCKETS = 28;
+
 export interface TorrentProgress {
   progress: number;
   downloaded: number;
@@ -24,6 +26,42 @@ export interface TorrentProgress {
   peers: number;
   timeRemaining: number;
   name: string;
+  segments?: number[];
+  activeSegments?: boolean[];
+}
+
+export function sampleTorrentSegments(
+  t: {
+    pieces?: ReadonlyArray<unknown>;
+    bitfield?: { get(index: number): boolean };
+    _reservations?: ReadonlyArray<unknown[] | null>;
+  },
+  buckets: number = DEFAULT_SEGMENT_BUCKETS,
+): { segments: number[]; activeSegments: boolean[] } | undefined {
+  const n = t.pieces?.length ?? 0;
+  if (n <= 0 || !t.bitfield || typeof t.bitfield.get !== "function") return undefined;
+  const count = Math.min(Math.max(1, buckets), n);
+  const segments: number[] = new Array<number>(count);
+  const activeSegments: boolean[] = new Array<boolean>(count);
+  const res = t._reservations;
+
+  for (let b = 0; b < count; b++) {
+    const lo = Math.floor((b * n) / count);
+    const hi = Math.floor(((b + 1) * n) / count);
+    let done = 0;
+    let active = false;
+    const span = Math.max(1, hi - lo);
+    for (let p = lo; p < hi; p++) {
+      if (t.bitfield.get(p)) {
+        done++;
+      } else if (res && Array.isArray(res[p]) && res[p]!.length > 0) {
+        active = true;
+      }
+    }
+    segments[b] = done / span;
+    activeSegments[b] = active;
+  }
+  return { segments, activeSegments };
 }
 
 export interface TorrentMeta {
@@ -719,6 +757,7 @@ export class TorrentEngine {
     let peers = 0;
     let timeRemaining = Infinity;
     let name = "";
+    let seg: { segments: number[]; activeSegments: boolean[] } | undefined;
 
     try {
       progress = t.progress || 0;
@@ -730,6 +769,7 @@ export class TorrentEngine {
       peers = t.numPeers || 0;
       timeRemaining = typeof t.timeRemaining === "number" && !isNaN(t.timeRemaining) ? t.timeRemaining : Infinity;
       name = t.name || "";
+      seg = sampleTorrentSegments(t);
     } catch {
       // Every stat is read inside this try on purpose: webtorrent getters can
       // throw before metadata parses and on a torrent in an error state, and
@@ -747,6 +787,7 @@ export class TorrentEngine {
       peers,
       timeRemaining,
       name,
+      ...(seg ?? {}),
     };
   }
 

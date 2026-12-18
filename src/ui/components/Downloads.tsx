@@ -41,6 +41,11 @@ function rightStats(it: QueueItem): string {
     if (it.trackerError && it.peers === 0) return `${it.progress}%  ${it.trackerError}`;
     const speed = formatBytesPerSec(it.speed) || "…";
     const eta = it.eta ? `  ${formatEtaShort(it.eta)}` : "";
+    if (it.parts !== undefined) {
+      const activeP = it.activeParts ?? it.parts;
+      const steals = it.steals && it.steals > 0 ? `  ${it.steals}st` : "";
+      return `${it.progress}%  ${speed}  ${activeP}/${it.parts}p${steals}${eta}`;
+    }
     return `${it.progress}%  ${speed}  ${ICON.peer}${it.peers}${eta}`;
   }
   if (it.status === "paused") return `paused  ${it.progress}%`;
@@ -51,6 +56,7 @@ function rightStats(it: QueueItem): string {
 export function Downloads() {
   const {
     queue,
+    liveFetches,
     region,
     contentWidth,
     listRows,
@@ -59,7 +65,8 @@ export function Downloads() {
     setDownloadFocus,
     exportTorrent,
   } = useStore();
-  const active = useQueueItems(queue);
+  const queueItems = useQueueItems(queue);
+  const active = liveFetches && liveFetches.length > 0 ? [...liveFetches, ...queueItems] : queueItems;
   const recent = useQueueHistory(queue);
   const focused = region === "content";
 
@@ -90,7 +97,7 @@ export function Downloads() {
         if (item) exportTorrent({ id: item.id, name: item.name });
       } else if (inActive) {
         const it = active[clamped];
-        if (!it) return;
+        if (!it || it.isHttp) return;
         if (input === "c") queue.cancel(it.id);
         else if (input === "p") queue.togglePause(it.id);
         else if ((input === "r" || key.return) && (it.status === "queued" || it.status === "paused")) {
@@ -215,10 +222,10 @@ export function Downloads() {
               </Box>
               <Box width={4} flexShrink={0} marginLeft={1} justifyContent="flex-end">
                 <Text
-                  color={it.source ? ss.color : undefined}
-                  dimColor={!it.source || !here}
+                  color={it.isHttp ? COLOR.bright : it.source ? ss.color : undefined}
+                  dimColor={(!it.source && !it.isHttp) || !here}
                   bold={here}
-                >{it.source ? ss.tag : "mag"}
+                >{it.isHttp ? "HTTP" : it.source ? ss.tag : "mag"}
                 </Text>
               </Box>
             </Box>
@@ -229,6 +236,8 @@ export function Downloads() {
                 width={barW}
                 color={sc}
                 animate={it.status === "downloading"}
+                segments={it.segments}
+                activeSegments={it.activeSegments}
               />
               <Box marginLeft={gap} flexShrink={0}>
                 <Text dimColor>{truncate(rightStats(it), statsW)}</Text>

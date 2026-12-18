@@ -91,6 +91,7 @@ export interface Store {
   contentWidth: number;
   cols: number;
   rows: number;
+  liveFetches?: QueueItem[];
 }
 
 export const StoreContext = createContext<Store | null>(null);

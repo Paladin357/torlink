@@ -172,6 +172,7 @@ export class DownloadQueue extends EventEmitter {
         it.peers = 0;
         it.eta = undefined;
       }
+      it.activeSegments = undefined;
       it.trackerError = undefined;
     }
     for (const sd of this.seeds.values()) {
@@ -465,6 +466,8 @@ export class DownloadQueue extends EventEmitter {
           ? s.timeRemaining / 1000
           : undefined;
       if (s.name) it.name = s.name;
+      it.segments = s.segments;
+      it.activeSegments = s.activeSegments;
       any = true;
     }
     const now = Date.now();
@@ -528,6 +531,7 @@ export class DownloadQueue extends EventEmitter {
     it.speed = 0;
     it.peers = 0;
     it.eta = undefined;
+    it.activeSegments = undefined;
     it.trackerError = undefined;
     if (wasDownloading) this.engine.remove(id);
     this.changed();
@@ -1030,8 +1034,12 @@ export class DownloadQueue extends EventEmitter {
     this.emit("update");
   }
 
+  private persistedItems(): QueueItem[] {
+    return this.getItems().map(({ segments: _s, activeSegments: _a, ...rest }) => rest);
+  }
+
   private async persist(): Promise<void> {
-    await saveQueue(this.getItems()).catch(() => {});
+    await saveQueue(this.persistedItems()).catch(() => {});
   }
 
   // Synchronously flush every state file from current memory. Used on quit so
@@ -1039,7 +1047,7 @@ export class DownloadQueue extends EventEmitter {
   // history / seeds can never be lost mid-write. Touches no engine state, so it
   // can never block shutdown.
   persistSync(): void {
-    saveQueueSync(this.getItems());
+    saveQueueSync(this.persistedItems());
     saveHistorySync(this.history);
     saveSeedsSync(this.seedRecords());
     // A clean flush doubles as proof this run did not die mid-restore, so the

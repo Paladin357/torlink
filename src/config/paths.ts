@@ -35,6 +35,10 @@ export const bootMarkerFile = path.join(dataDir, "boot.marker");
 // Where a --daemon headless run writes its log and pidfile.
 export const logsDir = path.join(dataDir, "logs");
 
+// Live progress state files written by concurrent HTTP `fetch` downloads so
+// the TUI Downloads panel can show their segmented bars while active.
+export const fetchesDir = path.join(dataDir, "fetches");
+
 // Where the running TUI listens for a magnet or .torrent handed over by a
 // later launch (see cli/handoff.ts). A socket file beside the state on Linux
 // and macOS; Windows has no socket files, so a named pipe keyed on the state
